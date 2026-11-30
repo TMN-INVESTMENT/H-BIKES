@@ -22,6 +22,7 @@ const firebaseConfig = {
   measurementId: "G-FNMK00MV48"
 };
 
+
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 const auth = getAuth(app);
