@@ -4,10 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tz BIKES</title>
-    <!-- Favicon -->
-    <link rel="icon" type="image/png" sizes="32x32" href="https://kommodo.ai/i/JrvGZEcCElosLgLTOnPK">
-    
-    <link rel="shortcut icon" href="https://kommodo.ai/i/JrvGZEcCElosLgLTOnPK">
+<link rel="icon" type="image/png" sizes="32x32" href="" id="dynamicFavicon32">
+<link rel="shortcut icon" href="" id="dynamicFaviconShort">
 <link rel="stylesheet" href="style.css">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;700&display=swap" rel="stylesheet">
 <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L2 7l10 5 10-5-10-5z"/></svg>
@@ -16,11 +14,31 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 </head>
 <body>
+  
+  <!-- ============ WELCOME SPLASH SCREEN ============ -->
+<div id="welcomeSplash" class="welcome-splash">
+  <div class="welcome-content">
+    <!-- Logo (Itajazwa na JavaScript kama ipo, au ikae na default) -->
+    <div class="welcome-logo-wrap">
+      <img id="welcomeLogoImg" src="" alt="Logo" style="display: none;">
+      <div id="welcomeLogoPlaceholder" class="welcome-logo-placeholder">Tz</div>
+    </div>
+    
+    <h1 class="welcome-title">WELCOME</h1>
+    <h2 class="welcome-subtitle">TMN BIKES / TZ BIKES</h2>
+    <p class="welcome-company">UNDER TMN INVESTMENT</p>
+    
+    <div class="welcome-loader"></div>
+  </div>
+</div>
 
 <!-- NAVBAR -->
 <nav class="navbar">
   <div class="nav-container">
-    <h1 class="logo">Tz BIKES</h1>
+    <div class="logo-container">
+  <img id="siteLogoNav" src="" alt="Tz BIKES" style="display:none;">
+    <h1 class="logo" id="logoTextNav">Tz BIKES</h1>
+</div>
     <ul class="nav-links">
   <li><a href="#home">Home</a></li>
   <li><a href="#products">Products</a></li>
@@ -281,10 +299,10 @@
         </div>
       </div>
       
-      <div class="modal-actions">
-        <button class="btn-add-cart" id="modalAddCart">🛒 Add to Cart</button>
-        <button class="btn-place-order" id="modalPlaceOrder">⚡ Place Order</button>
-      </div>
+<div class="modal-actions">
+  <button class="btn-add-cart" id="modalAddCart">🛒 Add to Cart</button>
+  <button class="btn-place-order" id="modalPlaceOrder">⚡ Place Order</button>
+</div>
     </div>
   </div>
 </div>
@@ -292,8 +310,15 @@
 <!-- AUTH VIEW (full window, no modal) -->
 <div id="authView" class="auth-view hidden">
   <div class="auth-card">
-    <button class="auth-back" onclick="closeAuth()">&larr; Back</button>
-    <h2 id="authTitle">Login</h2>
+  <button class="auth-back" onclick="closeAuth()">&larr; Back</button>
+  
+  <!-- LOGO MPYA -->
+  <div class="auth-logo-wrap">
+    <img id="siteLogoAuth" src="" alt="Tz BIKES" style="display:none;">
+    <h2 id="logoTextAuth" style="font-size: 1.5rem; margin-bottom: 1rem; color: #0f172a;">Tz BIKES</h2>
+  </div>
+  
+  <h2 id="authTitle">Login</h2>
 
     <div class="auth-tabs">
       <button id="tabLogin" class="auth-tab active">Login</button>
@@ -393,10 +418,6 @@
   <span class="ud-ic">📦</span> Product Progress
   <small class="ud-sub">Import → Tanzania</small>
 </button>
-
-      <button class="btn-secondary ud-go-site" onclick="goHome()">← Buy Now</button>
-      <button class="btn-logout ud-logout" onclick="logoutUser()">Logout</button>
-    </nav>
 
     <div class="ud-side-foot">
       <button class="btn-secondary ud-go-site" onclick="goHome()">← Buy Now</button>
@@ -576,10 +597,10 @@
         <div id="udCartList" class="ud-list">
           <p class="ud-empty">Your cart is empty.</p>
         </div>
-        <div class="ud-cart-total" id="udCartTotalWrap" style="display:none">
-          <p>Total: <strong id="udCartTotal">Tsh0</strong></p>
-          <button class="btn-primary" onclick="udCheckout()">Checkout</button>
-        </div>
+<div class="ud-cart-total" id="udCartTotalWrap" style="display:none">
+  <p>Total: <strong id="udCartTotal">Tsh 0</strong></p>
+  <button class="btn-primary" onclick="udCheckout()">Checkout (Nenda Kulipa)</button>
+</div>
       </div>
     </section>
 
@@ -822,6 +843,41 @@
           <button class="btn-secondary" onclick="adGo('about')">✏️ Edit About</button>
         </div>
       </div>
+<div class="ud-card">
+  <h3>🖼️ Logo ya Tovuti</h3>
+  <p class="profile-hint">Pakia logo yako hapa. Itaonekana kwenye navbar, login, browser tab, na sehemu zote za tovuti.</p>
+  
+  <div style="display: flex; align-items: center; gap: 15px; margin-bottom: 15px;">
+    <!-- Onyesho la Logo Iliyopo -->
+    <img id="adminCurrentLogo" src="" alt="Current Logo" style="width: 50px; height: 50px; border-radius: 50%; object-fit: cover; border: 2px solid #38bdf8; display: none;">
+    <div id="adminNoLogoText" style="font-size: 0.85rem; color: #64748b;">Hakuna logo iliyopakiwa.</div>
+  </div>
+  
+  <form id="logoUploadForm" class="admin-form">
+    <label>Pakia Logo Mpya (Picha ndogo ya mraba)</label>
+    <input type="file" id="logoFileInput" accept="image/*" style="padding: 8px; border: 1px dashed #cbd5e1; border-radius: 8px;">
+    
+    <div id="logoPreviewWrap" style="margin-top: 10px; display: none;">
+      <p style="font-size: 0.8rem; font-weight: bold; margin-bottom: 5px;">Preview Mpya:</p>
+      <img id="logoPreviewImg" src="" alt="Logo Preview" style="width: 50px; height: 50px; border-radius: 50%; object-fit: cover; border: 2px solid #cbd5e1;">
+    </div>
+    
+    <div class="form-actions" style="margin-top: 10px;">
+      <button type="button" class="btn-primary" id="uploadLogoBtn" onclick="uploadLogo(this)">⬆️ Pakia Logo</button>
+      <button type="button" class="btn-delete" onclick="removeLogo()">🗑️ Ondoa Logo</button>
+    </div>
+  </form>
+</div>
+
+<div class="ud-card">
+  <h3>🤖 AI Data Export (Admin Only)</h3>
+  <p class="profile-hint">Bonyeza kitufe hapa chini ili kupata data yote ya tovuti kwa ajili ya AI (Gemini, ChatGPT, n.k.).</p>
+  <div class="form-actions">
+    <button class="btn-primary" onclick="exportDataForAI('products')">📦 Export Products</button>
+    <button class="btn-secondary" onclick="exportDataForAI('orders')">🧾 Export Orders</button>
+    <button class="btn-secondary" onclick="exportDataForAI('users')">👥 Export Users</button>
+  </div>
+</div>
     </section>
 
 <!-- PRODUCTS -->
@@ -1171,62 +1227,96 @@ Tip:
 <div id="paymentModal" class="modal">
   <div class="modal-content payment-modal-content">
     <span class="close-modal" onclick="closePaymentModal()">&times;</span>
-    <h2 class="pay-title">💳 Complete Payment</h2>
-    <p class="pay-sub">Order Total: <strong id="payGrandTotal">Tsh0</strong></p>
-
-    <!-- STEP 1: choose method -->
+    <h2 class="pay-title">💳 Malipo (Payment)</h2>
+    <p class="pay-sub">Jumla: <strong id="payGrandTotal">Tsh 0</strong></p>
+    
+    <!-- STEP 1: Choose Method & Enter Details -->
     <div id="payStep1">
-      <label class="pay-label">Payment Type</label>
+      
+      <!-- PAYMENT TYPE -->
+      <label class="pay-label">Chagua Aina ya Malipo</label>
       <div class="pay-type-row">
-        <button type="button" class="pay-type-btn active" data-paytype="bank">🏦 Bank</button>
-        <button type="button" class="pay-type-btn" data-paytype="mobile">📱 Mobile Money</button>
-        <button type="button" class="pay-type-btn" data-paytype="lipa">🔢 Lipa No</button>
+        <button type="button" class="pay-type-btn active" data-paytype="cash">💵 Cash (Advance)</button>
+        <button type="button" class="pay-type-btn" data-paytype="mkopo">🏦 Mkopo (Awamu)</button>
       </div>
-
-      <label class="pay-label">Select Method</label>
-      <select id="payMethodSelect" class="pay-select">
-        <option value="">— Loading… —</option>
-      </select>
-
-      <div id="payMethodDetails" class="pay-method-details hidden">
-        <p id="payMethodName" class="pay-method-name"></p>
-        <p id="payAccountName" class="pay-line"></p>
-        <p id="payAccountNumber" class="pay-line"></p>
-        <p id="payLipaNumber" class="pay-line hidden"></p>
-        <pre id="payInstructions" class="pay-instructions"></pre>
+      
+      <!-- PAYMENT METHOD DETAILS (Bank, Lipa, Mobile) -->
+      <div id="paymentMethodSection">
+        <label class="pay-label">Njia ya Malipo</label>
+        <div class="pay-type-row" style="margin-bottom: 8px;">
+          <button type="button" class="pay-method-tab active" data-methodtype="bank">🏦 Benki</button>
+          <button type="button" class="pay-method-tab" data-methodtype="mobile">📱 Simu</button>
+          <button type="button" class="pay-method-tab" data-methodtype="lipa">🔢 Lipa No</button>
+        </div>
+        
+        <select id="payMethodSelect" class="pay-select">
+          <option value="">— Chagua Njia —</option>
+        </select>
+        
+        <div id="payMethodDetails" class="pay-method-details hidden">
+          <p id="payMethodName" class="pay-method-name"></p>
+          <p id="payAccountName" class="pay-line"></p>
+          <p id="payAccountNumber" class="pay-line"></p>
+          <p id="payLipaNumber" class="pay-line hidden"></p>
+          <pre id="payInstructions" class="pay-instructions"></pre>
+        </div>
       </div>
-
-      <div id="payFallback" class="pay-fallback hidden">
-        <p class="pay-warn">⚠️ This method is not yet configured by admin. You can still pay manually:</p>
-        <ul class="pay-fallback-list">
-          <li>Use any bank / mobile money account you trust</li>
-          <li>Send the exact amount to the business owner</li>
-          <li>Enter your payment details below and submit</li>
-          <li>Admin will verify and approve your order</li>
-        </ul>
+      
+      <!-- CASH ADVANCE INFO -->
+      <div id="cashInfoBox" class="pay-info-box">
+        <p><strong>Kianzio (Advance):</strong> <span id="advanceAmountDisplay">Tsh 0</span> (Nusu ya bei)</p>
+        <p style="font-size: 0.85rem; color: #475569; margin-top: 4px;">
+          Utalipa kianzio hiki kufungua mzigo. Ukiufikishiwa popote ulipo, utalipa kiasi kilichobaki.
+        </p>
       </div>
-
-      <label class="pay-label">Full Name (Account Name)</label>
+      
+      <!-- MKOPO (CREDIT) INFO -->
+      <div id="mkopoInfoBox" class="pay-info-box hidden">
+        <p><strong>Kianzio (Advance 50%):</strong> <span id="mkopoAdvanceDisplay">Tsh 0</span></p>
+        <p><strong>Kiasi cha Mkopo:</strong> <span id="mkopoBalanceDisplay">Tsh 0</span></p>
+        <p style="font-size: 0.85rem; color: #475569; margin-top: 4px;">
+          Kiasi cha mkopo kinagawanywa mara 4. Utalipa kila baada ya miezi 3 (Ndani ya mwaka mmoja).<br>
+          <strong>Vigezo:</strong> Namba ya NIDA, Kiasi/Kinachohitajika (Kins), na Taarifa muhimu.
+        </p>
+      </div>
+      
+      <hr style="border: 0; border-top: 1px dashed #cbd5e1; margin: 16px 0;">
+      
+      <!-- USER DETAILS -->
+      <label class="pay-label">Jina Kamili (Account Name)</label>
       <input type="text" id="payFullName" class="pay-input" placeholder="e.g. John Doe" required>
-
-      <label class="pay-label">Phone Number or Account Number</label>
-      <input type="text" id="payPhoneOrAccount" class="pay-input" placeholder="e.g. 255700000000 or 0150123456789" required>
-
+      
+      <label class="pay-label">Namba ya Simu / Account Number</label>
+      <input type="text" id="payPhoneOrAccount" class="pay-input" placeholder="e.g. 255700000000" required>
+      
+      <!-- MKOPO SPECIFIC FIELDS -->
+      <div id="mkopoExtraFields" class="hidden">
+        <label class="pay-label">Namba ya NIDA *</label>
+        <input type="text" id="payNida" class="pay-input" placeholder="e.g. 19900101-12345-00001-12">
+        
+        <label class="pay-label">Taarifa Muhimu (Kins/Maelezo) *</label>
+        <textarea id="payKins" class="pay-input" style="min-height: 60px;" placeholder="Mfano: Nia ya mzigo, hali ya kazi, n.k."></textarea>
+        
+        <label class="pay-label">Account ya Benki (Optional)</label>
+        <input type="text" id="payBankAccount" class="pay-input" placeholder="e.g. CRDB 0150XXXXXXX">
+      </div>
+      
+      <p id="payError" class="error-msg"></p>
+      
       <button type="button" class="btn-primary pay-submit" onclick="submitPayment()">
-        ✅ Submit Payment
+        ✅ Tuma Maombi ya Malipo
       </button>
     </div>
-
-    <!-- STEP 2: waiting for approval -->
+    
+    <!-- STEP 2: Waiting for approval -->
     <div id="payStep2" class="hidden">
       <div class="pay-waiting">
         <div class="pay-spinner"></div>
-        <h3>Payment Submitted!</h3>
-        <p>Your order is now <strong>awaiting admin approval</strong>.</p>
+        <h3>Maombi Yamepokelewa!</h3>
+        <p id="payStep2Msg">Malipo yako yanasubiri uhakiki wa Admin.</p>
         <p class="pay-ref">Reference: <strong id="payReference"></strong></p>
-        <p class="pay-hint">You'll see your receipt & invoice in <strong>My Bills</strong> once approved.</p>
         <button type="button" class="btn-primary" onclick="closePaymentModal(); udGo('bills')">
-          🧾 Go to My Bills
+          🧾 Nenda Kwenye Bills
         </button>
       </div>
     </div>
@@ -1422,6 +1512,189 @@ Tip:
         <button type="button" class="btn-secondary" onclick="closeApproveModal()">Cancel</button>
       </div>
     </form>
+  </div>
+</div>
+
+<!-- ============ CONFIRM RECEIPT MODAL ============ -->
+<div id="confirmReceiptModal" class="modal">
+  <div class="modal-content confirm-modal">
+    <h3>Umepokea Bike Yako?</h3>
+    <p>Kwa kubonyeza kitufe hapa chini, unathibitisha kuwa umepokea mzigo wako salama na hakuna malalamiko yoyote.</p>
+    
+    <div class="confirm-actions" style="flex-direction: column; gap: 10px;">
+      <button class="btn-confirm-delete" style="background: #22c55e; width: 100%;" onclick="confirmBikeReceived()">
+        ✅ Ndio, Nimepokea Bike Yangu
+      </button>
+      <button class="btn-cancel" style="width: 100%;" onclick="closeConfirmReceiptModal()">
+        Bado (Ghairi)
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ PAY BALANCE / INSTALLMENT MODAL ============ -->
+<div id="payBalanceModal" class="modal">
+  <div class="modal-content payment-modal-content">
+    <span class="close-modal" onclick="closeBalanceModal()">&times;</span>
+    <h2 class="pay-title">💳 Lipa Salio</h2>
+    
+    <div style="background: #f0f9ff; padding: 15px; border-radius: 10px; margin-bottom: 15px;">
+      <p style="margin: 0 0 8px; font-size: 0.9rem; color: #0369a1;">Kiasi Kinachodaiwa:</p>
+      <h3 id="modalPayAmount" style="margin: 0; font-size: 1.8rem; color: #0f172a;">Tsh 0</h3>
+      <input type="hidden" id="modalOrderId">
+    </div>
+
+    <p style="font-size: 0.9rem; color: #475569; margin-bottom: 15px;">
+      Tafadhali lipia kupitia njia uliyochagua awali au wasiliana na Admin moja kwa moja ili kuthibitisha malipo yako.
+    </p>
+
+    <button class="btn-primary" style="width: 100%; margin-bottom: 10px;" onclick="sendBalanceWhatsApp()">
+      💬 Tuma Ujumbe kwa Admin (WhatsApp)
+    </button>
+    
+    <p style="text-align: center; font-size: 0.8rem; color: #94a3b8; margin-top: 10px;">
+      Admin atahakiki malipo yako na mfumo uta-update kiotomatiki.
+    </p>
+  </div>
+</div>
+
+<!-- ============ EDIT PRODUCT MODAL ============ -->
+<div id="editProductModal" class="modal">
+  <div class="modal-content" style="max-width: 600px; width: 95%;">
+    <span class="close-modal" onclick="closeEditProductModal()">&times;</span>
+    <h2 class="pay-title">✏️ Edit Product</h2>
+    
+    <form id="editProductForm" class="admin-form" style="margin-top: 15px;">
+      <input type="hidden" id="epProductId">
+      
+      <!-- PRODUCT NAME -->
+      <label>Product Name</label>
+      <input type="text" id="epProductName" placeholder="e.g. Honda CG 125" required>
+      
+      <!-- PRICE -->
+      <label>Price <small>(Tanzanian Shillings)</small></label>
+      <input type="text" id="epProductPrice" data-money placeholder="e.g. 3,200,000" required>
+      
+      <!-- SHIPPING -->
+      <label>Shipping Fee</label>
+      <div class="radio-row">
+        <label class="radio-opt">
+          <input type="radio" name="epShippingType" value="free" checked>
+          <span>🆓 Free Shipping</span>
+        </label>
+        <label class="radio-opt">
+          <input type="radio" name="epShippingType" value="paid">
+          <span>🚚 Add Shipping Fee</span>
+        </label>
+      </div>
+      <div id="epShippingAmountWrap" class="hidden" style="margin-top: 8px;">
+        <label>Shipping Amount</label>
+        <input type="text" id="epShippingAmount" data-money placeholder="e.g. 150,000">
+      </div>
+      
+      <!-- COLOURS -->
+      <label>Available Colours <small>(comma-separated)</small></label>
+      <input type="text" id="epProductColours" placeholder="e.g. Red, Black, Blue, Green, Silver">
+      <div class="colour-swatches-preview" id="epColourPreview" style="margin-bottom: 10px;"></div>
+      <div class="colour-add-row">
+        <input type="text" id="epColourQuickAdd" placeholder="Add a colour…">
+        <button type="button" class="btn-secondary" id="epColourQuickAddBtn">＋ Add</button>
+      </div>
+      
+      <!-- MEDIA TYPE -->
+      <label>Media Type</label>
+      <div class="radio-row">
+        <label class="radio-opt">
+          <input type="radio" name="epMediaType" value="image" checked>
+          <span>🖼️ Image</span>
+        </label>
+        <label class="radio-opt">
+          <input type="radio" name="epMediaType" value="video">
+          <span>🎥 Video</span>
+        </label>
+        <label class="radio-opt">
+          <input type="radio" name="epMediaType" value="youtube">
+          <span>▶️ YouTube</span>
+        </label>
+      </div>
+      
+      <!-- MAIN MEDIA URL -->
+      <label id="epMediaUrlLabel">Main Image URL</label>
+      <input type="text" id="epProductMediaUrl" placeholder="https://…" required>
+      
+      <!-- EXTRA IMAGES (GALLERY) -->
+      <label>Extra Images <small>(one URL per line — optional)</small></label>
+      <textarea id="epProductGallery" placeholder="https://img1.jpg&#10;https://img2.jpg" style="min-height: 80px;"></textarea>
+      
+      <!-- DESCRIPTION -->
+      <label>Description</label>
+      <textarea id="epProductDesc" placeholder="Full product description…" style="min-height: 120px;"></textarea>
+      <div class="desc-preview-wrap">
+        <p class="desc-preview-label">Live preview:</p>
+        <div id="epProductDescPreview" class="desc-preview formatted"></div>
+      </div>
+      
+      <!-- EXTERNAL LINK -->
+      <label>External Link <small>(optional)</small></label>
+      <input type="text" id="epProductLink" placeholder="e.g. https://youtube.com/watch?v=…">
+      
+      <!-- ACTIVE -->
+      <label class="switch-row" style="margin-top: 10px;">
+        <input type="checkbox" id="epProductActive" checked>
+        <span>Active (visible on site)</span>
+      </label>
+      
+      <div class="form-actions" style="margin-top: 20px;">
+        <button type="submit" class="btn-primary" id="epSaveBtn">💾 Save Changes</button>
+        <button type="button" class="btn-secondary" onclick="closeEditProductModal()">Cancel</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ============ BALANCE PAYMENT MODAL ============ -->
+<div id="balanceModal" class="modal">
+  <div class="modal-content payment-modal-content">
+    <span class="close-modal" onclick="closeBalancePaymentModal()">&times;</span>
+    <h2 class="pay-title">💳 Lipa Salio / Awamu</h2>
+    <p class="pay-sub">Kiasi Kinachodaiwa: <strong id="balanceDueAmount">Tsh 0</strong></p>
+
+    <div id="balanceStep1">
+      <label class="pay-label">Aina ya Njia ya Malipo</label>
+      <div class="pay-type-row" style="margin-bottom: 8px;">
+        <button type="button" class="pay-method-tab active" data-baltype="bank">🏦 Benki</button>
+        <button type="button" class="pay-method-tab" data-baltype="mobile">📱 Simu</button>
+        <button type="button" class="pay-method-tab" data-baltype="lipa">🔢 Lipa No</button>
+      </div>
+
+      <label class="pay-label">Chagua Njia Maalum</label>
+      <select id="balMethodSelect" class="pay-select">
+        <option value="">— Inapakia... —</option>
+      </select>
+
+      <!-- Maelekezo ya Malipo -->
+      <div id="balMethodDetails" class="pay-method-details hidden">
+        <p id="balMethodName" class="pay-method-name"></p>
+        <p id="balAccountName" class="pay-line"></p>
+        <p id="balAccountNumber" class="pay-line"></p>
+        <p id="balLipaNumber" class="pay-line hidden"></p>
+        <pre id="balInstructions" class="pay-instructions"></pre>
+      </div>
+
+      <hr style="border: 0; border-top: 1px dashed #cbd5e1; margin: 14px 0;">
+
+      <label class="pay-label">Jina la Mlipaji (Account Name)</label>
+      <input type="text" id="balName" class="pay-input" required>
+      
+      <label class="pay-label">Namba ya Simu / Account</label>
+      <input type="text" id="balPhone" class="pay-input" required>
+
+      <p id="balError" class="error-msg"></p>
+      
+      <button type="button" class="btn-primary pay-submit" id="balSubmitBtn" onclick="submitBalancePayment()">
+        ✅ Tuma Maombi ya Malipo
+      </button>
+    </div>
   </div>
 </div>
 

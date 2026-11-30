@@ -4,12 +4,12 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-app.js";
 import {
   getFirestore, collection, addDoc, updateDoc, deleteDoc, doc,
-  onSnapshot, query, where, getDoc, getDocs, setDoc, serverTimestamp
+  onSnapshot, query, where, getDoc, getDocs, setDoc, serverTimestamp, increment
 } from "https://www.gstatic.com/firebasejs/10.7.0/firebase-firestore.js";
 import {
   getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
   signOut, onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js";
+} from "https://www.gstatic.com/firebasejs/10.7.0/firebase-auth.js"
 
 // For Firebase JS SDK v7.20.0 and later, measurementId is optional
 const firebaseConfig = {
@@ -36,6 +36,27 @@ let slides = [];
 let currentSlide = 0;
 let slideIntervalId = null;
 let currentView = "grid";
+
+// ============================================================
+// GLOBAL UTILITIES
+// ============================================================
+function toggleButtonLoading(btn, isLoading, loadingText = "Inatuma...") {
+  if (!btn) return;
+  if (isLoading) {
+    if (!btn.dataset.originalText) {
+      btn.dataset.originalText = btn.innerHTML;
+    }
+    btn.disabled = true;
+    btn.innerHTML = `<span class="spinner"></span> ${loadingText}`;
+    btn.style.opacity = "0.7";
+    btn.style.cursor = "not-allowed";
+  } else {
+    btn.disabled = false;
+    btn.innerHTML = btn.dataset.originalText || "Tuma";
+    btn.style.opacity = "1";
+    btn.style.cursor = "pointer";
+  }
+}
 
 // ============================================================
 // UTILITIES
@@ -149,12 +170,13 @@ function parseMoney(value) {
 window.formatMoney = formatMoney;
 window.parseMoney  = parseMoney;
 
-// ============================================================
-// REGISTRATION — username, phone, email, password, terms
-// ============================================================
+
 $("signupForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   
+  const btn = e.target.querySelector('button[type="submit"]');
+  toggleButtonLoading(btn, true, "Inatengeneza...");
+
   const username = $("signupUsername").value.trim();
   const phone = $("signupPhone").value.trim();
   const email = $("signupEmail").value.trim();
@@ -167,34 +189,32 @@ $("signupForm")?.addEventListener("submit", async (e) => {
   errEl.textContent = "";
   okEl.textContent = "";
   
-  // ---------- Validation ----------
   if (!username || username.length < 3) {
     errEl.textContent = "Username must be at least 3 characters.";
-    return;
+    toggleButtonLoading(btn, false); return;
   }
   if (!/^\+?[0-9]{7,15}$/.test(phone.replace(/[\s-]/g, ""))) {
     errEl.textContent = "Enter a valid phone number.";
-    return;
+    toggleButtonLoading(btn, false); return;
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     errEl.textContent = "Enter a valid email address.";
-    return;
+    toggleButtonLoading(btn, false); return;
   }
   if (password.length < 6) {
     errEl.textContent = "Password must be at least 6 characters.";
-    return;
+    toggleButtonLoading(btn, false); return;
   }
   if (password !== confirm) {
     errEl.textContent = "Passwords do not match.";
-    return;
+    toggleButtonLoading(btn, false); return;
   }
   if (!terms) {
     errEl.textContent = "You must accept the Terms & Conditions.";
-    return;
+    toggleButtonLoading(btn, false); return;
   }
   
   try {
-    // ---------- 1. Uniqueness checks (before creating auth user) ----------
     const usersRef = collection(db, "users");
     
     const [uSnap, pSnap] = await Promise.all([
@@ -202,75 +222,49 @@ $("signupForm")?.addEventListener("submit", async (e) => {
       getDocs(query(usersRef, where("phone", "==", phone)))
     ]);
     
-    if (!uSnap.empty) { errEl.textContent = "Username already taken."; return; }
-    if (!pSnap.empty) { errEl.textContent = "Phone number already registered."; return; }
+    if (!uSnap.empty) { errEl.textContent = "Username already taken."; toggleButtonLoading(btn, false); return; }
+    if (!pSnap.empty) { errEl.textContent = "Phone number already registered."; toggleButtonLoading(btn, false); return; }
     
-    // ---------- 2. Count existing users (before auth creation) ----------
-    // Because the rule `allow read: if true` on /users lets us read without
-    // being signed in, this works BEFORE createUserWithEmailAndPassword.
     const allUsersSnap = await getDocs(usersRef);
     const isFirstUser = allUsersSnap.empty;
     const role = isFirstUser ? "superadmin" : "user";
     
-    // ---------- 3. Create the Firebase Auth account ----------
     const cred = await createUserWithEmailAndPassword(auth, email, password);
     
-    // ---------- 4. Write the Firestore user doc ----------
     await setDoc(doc(db, "users", cred.user.uid), {
-      uid: cred.user.uid,
-      username,
-      phone,
-      email,
-      role,
-      active: true,
-      acceptedTerms: true,
-      createdAt: serverTimestamp()
+      uid: cred.user.uid, username, phone, email, role,
+      active: true, acceptedTerms: true, createdAt: serverTimestamp()
     });
     
-    // ---------- 5. Success feedback ----------
     okEl.textContent = `Account created! You are registered as ${role}.`;
     toast(`Welcome! You're registered as ${role}.`, "success");
     
-    // Reset form + eye icons
     $("signupForm").reset();
-    document.querySelectorAll(".toggle-eye").forEach(btn => {
-      btn.textContent = "👁️";
-      btn.classList.remove("showing");
+    document.querySelectorAll(".toggle-eye").forEach(b => {
+      b.textContent = "👁️";
+      b.classList.remove("showing");
     });
     
-    // Redirect to dashboard
     setTimeout(() => routeToDashboard(), 800);
     
   } catch (err) {
     console.error("Signup error:", err);
-    
-    // Show a clean message for common Firebase errors
-    const msg = (err.code || "").replace("auth/", "").replace(/-/g, " ");
     switch (err.code) {
-      case "auth/email-already-in-use":
-        errEl.textContent = "That email is already registered. Try logging in.";
-        break;
-      case "auth/invalid-email":
-        errEl.textContent = "Please enter a valid email address.";
-        break;
-      case "auth/weak-password":
-        errEl.textContent = "Password is too weak. Use at least 6 characters.";
-        break;
-      case "auth/network-request-failed":
-        errEl.textContent = "Network error. Check your connection and try again.";
-        break;
-      default:
-        errEl.textContent = err.message?.replace("Firebase: ", "") ||
-          "Signup failed. Please try again.";
+      case "auth/email-already-in-use": errEl.textContent = "Email already registered."; break;
+      case "auth/invalid-email": errEl.textContent = "Invalid email."; break;
+      case "auth/weak-password": errEl.textContent = "Weak password."; break;
+      default: errEl.textContent = err.message?.replace("Firebase: ", "") || "Signup failed.";
     }
+  } finally {
+    toggleButtonLoading(btn, false);
   }
 });
 
-// ============================================================
-// LOGIN — accepts Username, Phone Number, OR Email
-// ============================================================
 $("loginForm")?.addEventListener("submit", async (e) => {
   e.preventDefault();
+  
+  const btn = e.target.querySelector('button[type="submit"]');
+  toggleButtonLoading(btn, true, "Inaingia...");
   
   const identifier = $("loginIdentifier").value.trim();
   const password = $("loginPassword").value;
@@ -279,14 +273,12 @@ $("loginForm")?.addEventListener("submit", async (e) => {
   
   if (!identifier || !password) {
     errEl.textContent = "Please fill in all fields.";
+    toggleButtonLoading(btn, false);
     return;
   }
   
   try {
-    // 1) Try to find user by username, phone, OR email
     const usersRef = collection(db, "users");
-    
-    // Detect which type identifier is (email has @, phone is digits/+)
     const isEmail = identifier.includes("@");
     const isPhone = /^\+?[0-9\s-]{7,}$/.test(identifier) && !isEmail;
     
@@ -295,19 +287,15 @@ $("loginForm")?.addEventListener("submit", async (e) => {
     if (isEmail) {
       snap = await getDocs(query(usersRef, where("email", "==", identifier.toLowerCase())));
     } else if (isPhone) {
-      // normalize phone: strip spaces/dashes
       const normalized = identifier.replace(/[\s-]/g, "");
       snap = await getDocs(query(usersRef, where("phone", "==", normalized)));
-      // fallback: try original formatting too
       if (snap.empty) {
         snap = await getDocs(query(usersRef, where("phone", "==", identifier)));
       }
     } else {
-      // username
       snap = await getDocs(query(usersRef, where("username", "==", identifier)));
     }
     
-    // 2) If identifier didn't match username, try other types as fallback
     if (snap.empty) {
       const tries = [
         query(usersRef, where("username", "==", identifier)),
@@ -323,29 +311,29 @@ $("loginForm")?.addEventListener("submit", async (e) => {
     
     if (snap.empty) {
       errEl.textContent = "No account found with that username, phone, or email.";
+      toggleButtonLoading(btn, false);
       return;
     }
     
     const userDoc = snap.docs[0].data();
     
-    // 3) Check if account is active
     if (userDoc.active === false) {
       errEl.textContent = "Account deactivated. Please contact support.";
+      toggleButtonLoading(btn, false);
       return;
     }
     
-   // 4) Sign in using the actual email on file
-await signInWithEmailAndPassword(auth, userDoc.email, password);
-toast("Logged in successfully.", "success");
+    await signInWithEmailAndPassword(auth, userDoc.email, password);
+    toast("Logged in successfully.", "success");
     
-    // Reset form + eye icon
     $("loginForm").reset();
     const eyeBtn = document.querySelector('#loginForm .toggle-eye');
     if (eyeBtn) {
       eyeBtn.textContent = "👁️";
       eyeBtn.classList.remove("showing");
     }
-    // onAuthStateChanged will handle role-based dashboard redirect
+    // onAuthStateChanged will redirect
+    
   } catch (err) {
     console.error("Login error:", err);
     if (err.code === "auth/wrong-password" || err.code === "auth/invalid-credential") {
@@ -355,6 +343,8 @@ toast("Logged in successfully.", "success");
     } else {
       errEl.textContent = "Login failed. Please try again.";
     }
+  } finally {
+    toggleButtonLoading(btn, false);
   }
 });
 
@@ -411,6 +401,7 @@ onAuthStateChanged(auth, async (user) => {
   
   currentUserData = snap.data();
   currentRole = currentUserData.role;
+window.currentRole = currentRole; // <-- Weka hii hapa
   
   // ---- Update navbar ----
   hide($("authLinks"));
@@ -436,7 +427,17 @@ if (navAv) {
 }
   // ---- Auto-route to role dashboard after login ----
   // This fires on both initial page load (if logged in) AND after fresh login.
-  routeToDashboard();
+  // ---- Auto-route to role dashboard after login ----
+routeToDashboard();
+
+// ============================================================
+// SASISHA KADI ZA BIDHAA ILI VITUFE VYA ADMIN VIONEKANE
+// ============================================================
+if (typeof loadPublicProducts === "function") {
+  setTimeout(() => {
+    loadPublicProducts();
+  }, 500); // Subiri kidogo HTML ikae
+}
 });
 
 function routeToDashboard() {
@@ -792,17 +793,15 @@ function loadProfileStats() {
     });
 }
 
-// ============================================================
-// REQUEST ACCOUNT DEACTIVATION
-// ============================================================
-async function requestDeactivation() {
-  const ok = confirm(
-    "Send a deactivation request to the admin?\n\n" +
-    "Your account will stay active until an admin reviews it. " +
-    "Orders and bills will not be deleted."
-  );
-  if (!ok) return;
-
+async function requestDeactivation(btnElement = null) {
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inatuma...");
+  
+  const ok = confirm("Send a deactivation request to the admin?...");
+  if (!ok) {
+    if (btnElement) toggleButtonLoading(btnElement, false);
+    return;
+  }
+  
   try {
     await addDoc(collection(db, "deactivationRequests"), {
       userId: currentUser.uid,
@@ -817,6 +816,8 @@ async function requestDeactivation() {
   } catch (err) {
     console.error(err);
     toast("Failed to send request.", "error");
+  } finally {
+    if (btnElement) toggleButtonLoading(btnElement, false);
   }
 }
 
@@ -851,6 +852,26 @@ window.udGo = (panel) => {
   });
   document.querySelector("#userDashboard .ud-content")?.scrollIntoView({ behavior: "smooth" });
 };
+
+// Function ya kusaidia kusasisha Order pale mzigo unapofika Stage 4
+async function updateOrderStatusFromProgress(progressId) {
+  try {
+    const snap = await getDoc(doc(db, "progress", progressId));
+    if (!snap.exists()) return;
+    const p = snap.data();
+
+    // Kama stage ni 4 (Arrived Destination) na kuna orderId
+    if (p.stage === 4 && p.orderId) {
+      await updateDoc(doc(db, "orders", p.orderId), {
+        status: "arrived_dar",
+        arrivedAt: serverTimestamp()
+      });
+      toast(`🚢 Mzigo wa Order ${p.orderRef} umefika Bandari! Mteja atadaiwa salio.`, "success", 5000);
+    }
+  } catch (err) {
+    console.error("Error updating order status:", err);
+  }
+}
 
 // ============================================================
 // ADMIN DASHBOARD
@@ -1054,50 +1075,120 @@ window.resetProductForm = () => {
 };
 
 window.editProduct = async (id) => {
-  const snap = await getDoc(doc(db, "products", id));
-  if (!snap.exists()) { toast("Product not found.", "error"); return; }
-  const d = snap.data();
-  
-  $("productId").value = id;
-  $("productName").value = d.name || "";
-  $("productPrice").value = formatMoney(d.price) || "";
-  $("productDesc").value = d.description || "";
-  $("productActive").checked = d.active !== false;
-  
-  // Shipping
-  const shipType = d.shippingType || (d.shippingFee && d.shippingFee !== "Free" ? "paid" : "free");
-  const shipRadio = document.querySelector(`input[name="shippingType"][value="${shipType}"]`);
-  if (shipRadio) shipRadio.checked = true;
-  $("shippingAmountWrap").classList.toggle("hidden", shipType !== "paid");
-  $("shippingAmount").value = shipType === "paid" ? (formatMoney(d.shippingFee) || "") : "";
-  
-  // Media
-  const mediaType = d.mediaType || (d.video ? "video" : d.youtube ? "youtube" : "image");
-  const mediaRadio = document.querySelector(`input[name="mediaType"][value="${mediaType}"]`);
-  if (mediaRadio) mediaRadio.checked = true;
-  $("productMediaUrl").value = d.mediaUrl || d.image || d.video || d.youtube || "";
-  if (typeof updateMediaField === "function") updateMediaField();
-  
-  // Colours
-  $("productColours").value = (d.colours || []).join(", ");
-  renderColourPreview();
-  
-  // Gallery
-  $("productGallery").value = (d.gallery || []).join("\n");
-  renderGalleryPreview();
-  
-  // External link
-  $("productLink").value = d.link || "";
-  
-  // UI feedback
-  $("adProductFormTitle").textContent = "✏️ Edit Product";
-  const btn = $("productForm").querySelector(".btn-primary");
-  if (btn) btn.textContent = "💾 Update Product";
-  
-  adGo("products");
-  $("productForm").scrollIntoView({ behavior: "smooth", block: "start" });
-  toast("Editing: " + (d.name || "product"), "info", 2500);
+  try {
+    const snap = await getDoc(doc(db, "products", id));
+    if (!snap.exists()) { toast("Product not found.", "error"); return; }
+    const d = snap.data();
+    
+    // 1. Jaza fomu
+    $("epProductId").value = id;
+    $("epProductName").value = d.name || "";
+    $("epProductPrice").value = formatMoney(d.price) || "";
+    $("epProductDesc").value = d.description || "";
+    $("epProductMediaUrl").value = d.mediaUrl || d.image || "";
+    $("epProductColours").value = (d.colours || []).join(", ");
+    $("epProductActive").checked = d.active !== false;
+    
+    // Gallery & External Link
+    $("epProductGallery").value = (d.gallery || []).join("\n");
+    $("epProductLink").value = d.link || "";
+    
+    // Shipping
+    const shipType = d.shippingType || (d.shippingFee && d.shippingFee !== "Free" ? "paid" : "free");
+    const shipRadio = document.querySelector(`input[name="epShippingType"][value="${shipType}"]`);
+    if (shipRadio) shipRadio.checked = true;
+    $("epShippingAmountWrap").classList.toggle("hidden", shipType !== "paid");
+    $("epShippingAmount").value = shipType === "paid" ? (formatMoney(d.shippingFee) || "") : "";
+    
+    // Media Type
+    const mediaType = d.mediaType || (d.video ? "video" : d.youtube ? "youtube" : "image");
+    const mediaRadio = document.querySelector(`input[name="epMediaType"][value="${mediaType}"]`);
+    if (mediaRadio) mediaRadio.checked = true;
+    updateEpMediaField();
+    
+    // Preview na UI
+    updateEpColourPreview();
+    $("epProductDescPreview").innerHTML = formatDescription(d.description || "");
+    
+    // 2. Fungua Modal
+    $("editProductModal").classList.add("active");
+    document.body.style.overflow = "hidden";
+    
+  } catch (err) {
+    console.error("editProduct error:", err);
+    toast("Failed to load product details.", "error");
+  }
 };
+
+window.closeEditProductModal = () => {
+  $("editProductModal").classList.remove("active");
+  document.body.style.overflow = "";
+};
+
+window.closeEditProductModal = () => {
+  $("editProductModal").classList.remove("active");
+  document.body.style.overflow = "";
+};
+
+$("editProductForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  
+  const btn = $("epSaveBtn");
+  toggleButtonLoading(btn, true, "Inahifadhi...");
+  
+  const id = $("epProductId").value;
+  const name = $("epProductName").value.trim();
+  const price = formatMoney($("epProductPrice").value);
+  const desc = $("epProductDesc").value;
+  const mediaUrl = $("epProductMediaUrl").value.trim();
+  const colours = $("epProductColours").value.split(",").map(c => c.trim()).filter(Boolean);
+  const active = $("epProductActive").checked;
+  
+  // Pata Gallery na Link
+  const gallery = ($("epProductGallery").value || "").split(/\r?\n/).map(u => u.trim()).filter(u => u && /^https?:\/\//i.test(u));
+  const link = $("epProductLink").value.trim();
+  
+  const shipType = document.querySelector('input[name="epShippingType"]:checked').value;
+  const shipFee = shipType === "paid" ? formatMoney($("epShippingAmount").value) : "Free";
+  const mediaType = document.querySelector('input[name="epMediaType"]:checked').value;
+  
+  try {
+    await updateDoc(doc(db, "products", id), {
+      name,
+      price,
+      description: desc,
+      mediaUrl,
+      image: mediaType === "image" ? mediaUrl : "",
+      video: mediaType === "video" ? mediaUrl : "",
+      youtube: mediaType === "youtube" ? mediaUrl : "",
+      mediaType,
+      colours,
+      gallery,
+      link,
+      active,
+      shippingType: shipType,
+      shippingFee: shipFee
+    });
+    
+    toast("✅ Product updated successfully!", "success");
+    closeEditProductModal();
+    
+  } catch (err) {
+    console.error("Update error:", err);
+    toast("Failed to save changes.", "error");
+  } finally {
+    toggleButtonLoading(btn, false);
+  }
+});
+
+// Toggle shipping amount in Edit Modal
+document.querySelectorAll('input[name="epShippingType"]').forEach(r => {
+  r.addEventListener("change", () => {
+    const isPaid = document.querySelector('input[name="epShippingType"]:checked').value === "paid";
+    $("epShippingAmountWrap").classList.toggle("hidden", !isPaid);
+    if (!isPaid) $("epShippingAmount").value = "";
+  });
+});
 
 window.deleteProduct = async (id) => {
   if (!confirm("Delete this product permanently?")) return;
@@ -1638,26 +1729,53 @@ window.resetAboutForm = () => {
   if (btn) btn.textContent = "💾 Save Item";
 };
 
-// ---- Edit About item ----
 window.editAbout = async (id) => {
   try {
     const snap = await getDoc(doc(db, "aboutItems", id));
     if (!snap.exists()) { toast("Item not found.", "error"); return; }
     const a = snap.data();
-
-    document.getElementById("aboutId").value         = id;
-    document.getElementById("aboutTitleInput").value = a.title || "";
-    document.getElementById("aboutDescInput").value  = a.description || "";
-    document.getElementById("aboutImageInput").value = a.image || "";
-    document.getElementById("aboutActiveInput").checked = a.active !== false;
-
-    document.getElementById("adAboutFormTitle").textContent = "✏️ Edit About Item";
+    
+    // Tumia if-checks au Optional Chaining (?.)
+    const idEl = document.getElementById("aboutId");
+    if (idEl) idEl.value = id;
+    
+    const titleEl = document.getElementById("aboutTitleInput");
+    if (titleEl) titleEl.value = a.title || "";
+    
+    const descEl = document.getElementById("aboutDescInput");
+    if (descEl) descEl.value = a.description || "";
+    
+    const imgEl = document.getElementById("aboutImageInput");
+    if (imgEl) imgEl.value = a.image || "";
+    
+    const linkEl = document.getElementById("aboutLinkInput");
+    if (linkEl) linkEl.value = a.link || a.url || "";
+    
+    const orderEl = document.getElementById("aboutOrderInput");
+    if (orderEl) orderEl.value = a.order ?? 1;
+    
+    const activeEl = document.getElementById("aboutActiveInput");
+    if (activeEl) activeEl.checked = a.active !== false;
+    
+    // Update UI
+    const formTitle = document.getElementById("adAboutFormTitle");
+    if (formTitle) formTitle.textContent = "✏️ Edit About Item";
+    
     const btn = document.querySelector("#aboutForm .btn-primary");
     if (btn) btn.textContent = "💾 Update Item";
-
-    adGo("about");
-    document.getElementById("aboutForm").scrollIntoView({ behavior: "smooth", block: "start" });
+    
+    if (typeof adGo === "function") adGo("about");
+    
+    const formEl = document.getElementById("aboutForm");
+    if (formEl) formEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    
     toast("Editing: " + (a.title || "item"), "info", 2000);
+    
+    // Update preview (kama ipo)
+    if (descEl && document.getElementById("aboutDescPreview")) {
+      descEl.dispatchEvent(new Event("input"));
+    }
+    
   } catch (err) {
     console.error(err);
     toast("Failed to load item.", "error");
@@ -1727,15 +1845,13 @@ window.toggleUserActive = async (uid, cur) => {
   await updateDoc(doc(db, "users", uid), { active: !cur });
 };
 
-// ============================================================
-// PUBLIC SITE — PRODUCTS
-// ============================================================
 function loadPublicProducts() {
+  const container = $("productContainer");
+  if (!container) return;
+  
   const q = query(collection(db, "products"), where("active", "==", true));
   onSnapshot(q, (snap) => {
-    const container = $("productContainer");
-    if (!container) return;
-    container.innerHTML = "";
+    container.innerHTML = ""; // Futa kadi zote za zamani kabla ya kuweka mpya
     if (snap.empty) {
       container.innerHTML = "<p style='text-align:center;grid-column:1/-1'>No products available yet.</p>";
       return;
@@ -1752,101 +1868,96 @@ function renderProduct(product) {
   card.className = "product-card";
   card.dataset.productId = product.id;
   
-  // ---------- Main media ----------
+  // Media
   let mediaHtml = "";
   const type = product.mediaType || (product.video ? "video" : product.youtube ? "youtube" : "image");
   const url = product.mediaUrl || product.image || product.video || product.youtube;
   
   if (type === "youtube") {
     const ytId = extractYoutubeId(url);
-    mediaHtml = ytId ?
-      `<iframe class="product-yt" src="https://www.youtube.com/embed/${ytId}" frameborder="0" allowfullscreen></iframe>` :
-      `<img src="" alt="${escapeHtml(product.name)}">`;
+    mediaHtml = ytId ? `<iframe class="product-yt" src="https://www.youtube.com/embed/${ytId}" frameborder="0" allowfullscreen></iframe>` : `<img src="" alt="${escapeHtml(product.name)}">`;
   } else if (type === "video") {
     mediaHtml = `<video src="${url}" autoplay muted loop playsinline></video>`;
   } else {
     mediaHtml = `<img src="${url}" alt="${escapeHtml(product.name)}" loading="lazy">`;
   }
   
-  const shipLabel = product.shippingType === "free" ?
-    "🆓 Free Shipping" :
-    product.shippingFee ? `🚚 Shipping: ${product.shippingFee}` : "";
-  
-  const coloursList = (product.colours || [])
-    .map(c => String(c).trim())
-    .filter(Boolean);
-  
+  const shipLabel = product.shippingType === "free" ? "🆓 Free Shipping" : product.shippingFee ? `🚚 Shipping: ${product.shippingFee}` : "";
+  const coloursList = (product.colours || []).map(c => String(c).trim()).filter(Boolean);
   const hasLink = /^https?:\/\//i.test(product.link || "");
   
-  // ---------- Card ----------
+  // ============================================================
+  // TAKWIMU (STATS)
+  // ============================================================
+  const stats = product.stats || { interested: 0, addedToCart: 0, orders: 0 };
+  
+  const isAdminUser = currentRole === "admin" || currentRole === "superadmin";
+  
+  let actionButtonsHtml = "";
+  
+  if (isAdminUser) {
+    actionButtonsHtml = `
+      <div class="product-actions admin-actions" style="margin-top: 10px; border-top: 1px dashed #cbd5e1; padding-top: 10px; display: flex; gap: 5px;">
+        <button class="btn-edit" onclick="editProduct('${product.id}')" style="flex:1; background:#0ea5e9; color:#fff; border:none; padding:6px; border-radius:6px; cursor:pointer;">✏️ Edit</button>
+        <button class="btn-toggle" onclick="toggleProduct('${product.id}', ${product.active})" style="flex:1; background:#f59e0b; color:#fff; border:none; padding:6px; border-radius:6px; cursor:pointer;">${product.active ? "🚫 Disable" : "✅ Enable"}</button>
+        <button class="btn-delete" onclick="deleteProduct('${product.id}')" style="flex:1; background:#ef4444; color:#fff; border:none; padding:6px; border-radius:6px; cursor:pointer;">🗑️ Delete</button>
+      </div>
+    `;
+  } else {
+    actionButtonsHtml = `
+      <div class="product-actions" style="margin-top: auto; display: flex; gap: 5px;">
+        <button class="btn-add-cart" onclick='openProductModalById("${product.id}", "cart")' style="flex:1;">🛒 Add to Cart</button>
+        <button class="btn-place-order" onclick='openProductModalById("${product.id}", "order")' style="flex:1;">⚡ Place Order</button>
+      </div>
+    `;
+  }
+  
   card.innerHTML = `
     <div class="product-media">
       ${mediaHtml}
-      ${coloursList.length > 1 ? `
-        <span class="product-badge">${coloursList.length} colours</span>` : ""}
+      ${coloursList.length > 1 ? `<span class="product-badge">${coloursList.length} colours</span>` : ""}
     </div>
 
     <div class="product-info">
       <h3>${escapeHtml(product.name)}</h3>
-
       <p class="price">${product.price}</p>
-      ${shipLabel ? `<p class="ship-tag">${shipLabel}</p>` : ""}
+      
+<!-- SEHEMU YA TAKWIMU (STATS) -->
+<div class="product-stats-row">
+  <span title="Watu walioiangalia"><i class="fas fa-eye"></i> ${stats.interested || 0}</span>
+  <span title="Walioweka kwenye Cart"><i class="fas fa-shopping-cart"></i> ${stats.addedToCart || 0}</span>
+  <span title="Walioweka Order"><i class="fas fa-bolt"></i> ${stats.orders || 0}</span>
+</div>
 
-      <!-- Colour swatch strip (public preview) -->
-      ${coloursList.length ? `
+      ${shipLabel ? `<p class="ship-tag">${shipLabel}</p>` : ""}
+      
+      ${!isAdminUser && coloursList.length ? `
         <div class="colour-strip" data-product-colour="${product.id}">
-          ${coloursList.map(c => `
-            <button type="button"
-                    class="colour-dot"
-                    data-colour="${escapeHtml(c)}"
-                    title="${escapeHtml(c)}"
-                    style="background:${colourToCss(c)}"></button>
-          `).join("")}
+          ${coloursList.map(c => `<button type="button" class="colour-dot" data-colour="${escapeHtml(c)}" title="${escapeHtml(c)}" style="background:${colourToCss(c)}"></button>`).join("")}
         </div>` : ""}
 
-      <!-- Collapsible description -->
       <div class="product-desc-wrap" data-desc-id="${product.id}">
-        <div class="product-desc formatted">
-          ${formatDescription(product.description || "")}
-        </div>
+        <div class="product-desc formatted">${formatDescription(product.description || "")}</div>
       </div>
 
-      <!-- Toggle button (mobile-friendly, works everywhere) -->
-      <button type="button" class="btn-more-details"
-              onclick="toggleProductDetails('${product.id}', this)">
-        <span class="label">More Details</span>
-        <span class="arrow">▾</span>
+      <button type="button" class="btn-more-details" onclick="toggleProductDetails('${product.id}', this)">
+        <span class="label">More Details</span><span class="arrow">▾</span>
       </button>
 
-      <!-- Actions -->
-      <div class="product-actions">
-        <button class="btn-add-cart"
-                onclick='openProductModalById("${product.id}", "cart")'>
-          🛒 Add to Cart
-        </button>
-        <button class="btn-place-order"
-                onclick='openProductModalById("${product.id}", "order")'>
-          ⚡ Place Order
-        </button>
-      </div>
+      ${actionButtonsHtml}
 
-      ${hasLink ? `
-        <a class="product-ext-link"
-           href="${product.link}"
-           target="_blank"
-           rel="noopener noreferrer">
-          🔗 More info
-        </a>` : ""}
+      ${hasLink ? `<a class="product-ext-link" href="${product.link}" target="_blank" rel="noopener noreferrer">🔗 More info</a>` : ""}
     </div>
   `;
   
-  // ---------- Colour strip: click → opens product modal with that colour pre-picked ----------
-  card.querySelectorAll(".colour-dot").forEach(dot => {
-    dot.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openProductModalById(product.id, "cart", dot.dataset.colour);
+  if (!isAdminUser) {
+    card.querySelectorAll(".colour-dot").forEach(dot => {
+      dot.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openProductModalById(product.id, "cart", dot.dataset.colour);
+      });
     });
-  });
+  }
   
   container.appendChild(card);
 }
@@ -1860,9 +1971,18 @@ onSnapshot(query(collection(db, "products"), where("active", "==", true)), (snap
 window.openProductModalById = (id, intent, colour) => {
   const p = _allPublicProducts.find(x => x.id === id);
   if (!p) return;
+  
+  // ============================================================
+  // ONGEZA TAKWIMU YA "INTERESTED"
+  // ============================================================
+  try {
+    updateDoc(doc(db, "products", id), {
+      "stats.interested": increment(1)
+    });
+  } catch (e) { console.error("Stats update error:", e); }
+  
   openProductModal(p, intent, colour);
 };
-
 let _modalProduct    = null;
 let _modalColour     = "";
 let _modalGalleryIdx = 0;
@@ -2485,9 +2605,6 @@ window.udCheckout = async () => {
   toast("Checkout coming soon!", "info");
 };
 
-// ============================================================
-// MY BILLS — receipts, invoices, downloadable docs
-// ============================================================
 function loadUserBills() {
   if (!currentUser) return;
   const q = query(collection(db, "orders"), where("userId", "==", currentUser.uid));
@@ -2497,8 +2614,7 @@ function loadUserBills() {
     let pending = 0;
     
     if (snap.empty) {
-      list.innerHTML = '<p class="ud-empty">No bills yet.</p>';
-      $("udStatBills").textContent = 0;
+      list.innerHTML = '<p class="ud-empty">Hauna bills bado.</p>';
       return;
     }
     
@@ -2507,11 +2623,18 @@ function loadUserBills() {
     orders.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
     
     orders.forEach(o => {
-      if (o.status === "pending") pending++;
+      if (["pending_advance", "arrived_dar", "pending_balance"].includes(o.status)) pending++;
       
-      const badgeClass = o.status === "approved" ? "on" : o.status === "rejected" ? "off" : "warn";
-      const badgeText = o.status === "approved" ? "✅ Approved" :
-        o.status === "rejected" ? "❌ Rejected" : "⏳ Pending approval";
+      // 1. BADGES
+      const badgeClass = o.status === "completed" ? "on" : (o.status === "rejected_balance" || o.status === "rejected") ? "off" : "warn";
+      let badgeText = "⏳ Inasubiri";
+      if (o.status === "pending_advance") badgeText = "⏳ Inasubiri Advance";
+      else if (o.status === "approved") badgeText = "✅ Advance Imelipwa";
+      else if (o.status === "arrived_dar") badgeText = "🚢 Bandarini (Dai Salio)";
+      else if (o.status === "pending_balance") badgeText = "⏳ Malipo Yanahakikiwa";
+      else if (o.status === "rejected_balance") badgeText = "❌ Malipo Yamekataliwa";
+      else if (o.status === "completed") badgeText = "✅ Umekamilika";
+      else if (o.status === "rejected") badgeText = "❌ Imekataliwa";
       
       const itemsHtml = (o.items || []).map(it => `
         <div class="bill-item">
@@ -2522,35 +2645,131 @@ function loadUserBills() {
           </div>
         </div>`).join("");
       
+      // 2. TENGENEZA VITUFE KULINGANA NA HALI (STATUS)
+      let actionButtonsHtml = "";
+      
+      // A. KAMA INASUBIRI ADVANCE
+      if (o.status === "pending_advance") {
+        actionButtonsHtml = `
+          <div style="width: 100%; padding: 12px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px; text-align: center;">
+            <p style="color: #475569; font-size: 0.9rem;">Malipo yako ya Advance yanasubiri uhakiki wa Admin...</p>
+          </div>
+        `;
+      }
+      
+      // B. KAMA ADVANCE IMELIPWA (Inasubiri Bandari)
+      else if (o.status === "approved") {
+        actionButtonsHtml = `
+          <button class="btn-primary" onclick="showReceipt('${o.id}')">🧾 Receipt ya Advance</button>
+          <button class="btn-secondary" onclick="showInvoice('${o.id}')">📄 Invoice</button>
+          <p style="width:100%; font-size: 0.85rem; color: #64748b; margin-top: 8px; text-align: center;">
+            Mzigo wako unaelekea bandarini Tanzania. Utajulishwa hapa ukifika.
+          </p>
+        `;
+      }
+      
+      // C. KAMA UMEFIKA BANDARINI (Dai Salio)
+      else if (o.status === "arrived_dar" || o.status === "rejected_balance") {
+        let payBtn = "";
+        
+        if (o.paymentPlan === "cash") {
+          payBtn = `
+            <button class="btn-primary" style="background: #22c55e; width: 100%; font-size: 1.1rem; margin-top: 8px;" onclick="openBalancePaymentModal('${o.id}', 'cash', ${o.remainingBalance})">
+              💳 Lipa Salio: ${formatMoney(o.remainingBalance)}
+            </button>
+          `;
+        } else if (o.paymentPlan === "mkopo") {
+          const nextInstallment = (o.installments || []).find(i => i.status === 'unpaid');
+          if (nextInstallment) {
+            payBtn = `
+              <button class="btn-primary" style="width: 100%; font-size: 1.1rem; margin-top: 8px;" onclick="openBalancePaymentModal('${o.id}', 'mkopo', ${nextInstallment.amount})">
+                💳 Lipa Awamu ya ${nextInstallment.id}: ${formatMoney(nextInstallment.amount)}
+              </button>
+            `;
+          }
+        }
+        
+        actionButtonsHtml = `
+          <div style="width: 100%; background: ${o.status === 'rejected_balance' ? '#fef2f2' : '#fffbeb'}; padding: 12px; border-radius: 8px; border: 1px solid ${o.status === 'rejected_balance' ? '#fecaca' : '#fde68a'};">
+            <p style="color: ${o.status === 'rejected_balance' ? '#991b1b' : '#92400e'}; font-weight: bold; margin-bottom: 8px; text-align: center;">
+              ${o.status === 'rejected_balance' ? '❌ Malipo yako ya awali yamekataliwa. Jaribu tena.' : '🚢 Mzigo Umefika Bandari! Lipa Salio Lako.'}
+            </p>
+            ${payBtn}
+          </div>
+          <div style="display: flex; gap: 8px; width: 100%; margin-top: 10px;">
+            <button class="btn-secondary" style="flex: 1;" onclick="showReceipt('${o.id}')">🧾 Receipt</button>
+            <button class="btn-secondary" style="flex: 1;" onclick="showInvoice('${o.id}')">📄 Invoice</button>
+          </div>
+        `;
+      }
+      
+      // D. KAMA MALIPO YA SALIO YANASUBIRI UHAKIKI
+      else if (o.status === "pending_balance") {
+        actionButtonsHtml = `
+          <div style="width: 100%; padding: 12px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; text-align: center;">
+            <p style="color: #0369a1; font-weight: bold;">⏳ Malipo yako yanasubiri uhakiki wa Admin...</p>
+          </div>
+          <div style="display: flex; gap: 8px; width: 100%; margin-top: 10px;">
+            <button class="btn-secondary" style="flex: 1;" onclick="showReceipt('${o.id}')">🧾 Receipt</button>
+            <button class="btn-secondary" style="flex: 1;" onclick="showInvoice('${o.id}')">📄 Invoice</button>
+          </div>
+        `;
+      }
+      
+      // E. KAMA ORDER IMEKAMILIKA (Amelipa Yote)
+      else if (o.status === "completed") {
+        actionButtonsHtml = `
+          <div style="display: flex; gap: 8px; width: 100%;">
+            <button class="btn-secondary" style="flex: 1;" onclick="showReceipt('${o.id}')">🧾 Receipt</button>
+            <button class="btn-secondary" style="flex: 1;" onclick="showInvoice('${o.id}')">📄 Invoice</button>
+            <button class="btn-primary" style="flex: 1; background: #22c55e;" onclick="downloadAll('${o.id}')">⬇️ Hati</button>
+          </div>
+        `;
+      }
+      
+      // 3. JENGA KADI
       const div = document.createElement("div");
       div.className = "ud-item bill-card";
       div.innerHTML = `
         <div class="bill-head">
           <div>
-            <h5>Order ${o.reference || o.id.slice(0,8).toUpperCase()}</h5>
+            <h5>Order ${o.reference || o.id.slice(0,8).toUpperCase()} - ${o.paymentPlan === 'mkopo' ? 'Mkopo' : 'Cash'}</h5>
             <p class="bill-date">${o.createdAt?.toDate ? o.createdAt.toDate().toLocaleString() : ""}</p>
           </div>
           <span class="ad-badge ${badgeClass}">${badgeText}</span>
         </div>
+        
         <div class="bill-items">${itemsHtml}</div>
-        <div class="bill-total">
-  <span>Total</span>
-  <strong>${formatMoney(o.grandTotal || 0)}</strong>
-</div>
-        <div class="bill-actions">
-          ${o.status === "approved" ? `
-            <button class="btn-primary" onclick="showReceipt('${o.id}')">🧾 Receipt</button>
-            <button class="btn-secondary" onclick="showInvoice('${o.id}')">📄 Invoice</button>
-            ${(o.deliveryDocs || []).length ? `<button class="btn-secondary" onclick="showDeliveryDocs('${o.id}')">📦 Delivery Docs</button>` : ""}
-            <button class="btn-secondary" onclick="downloadAll('${o.id}')">⬇️ Download All</button>
-          ` : `<p class="bill-wait">Payment will be verified by admin. Documents available after approval.</p>`}
-        </div>`;
+        
+        <div class="bill-total" style="flex-direction: column; align-items: flex-start; margin-bottom: 12px;">
+          <span>Salio lililobaki: <strong>${formatMoney(o.remainingBalance || 0)}</strong></span>
+        </div>
+        
+        <div class="bill-actions" style="display: flex; flex-direction: column; gap: 8px;">
+          ${actionButtonsHtml}
+        </div>
+      `;
+      
       list.appendChild(div);
     });
     
     $("udStatBills").textContent = pending;
   });
 }
+
+// Function ya Mteja kulipa salio (Inafungua modal ya malipo)
+window.payRemainingBalance = async (orderId, amount) => {
+  // Hapa unaweza kufungua payment modal maalum kwa ajili ya malipo ya salio, 
+  // au kumpa maelekezo ya benki moja kwa moja.
+  // Kwa mfano huu, tunaonyesha toast na kumtaka atumie mfumo ule ule au WhatsApp:
+  
+  const msg = `Habari! Nataka kulipa salio la order yangu ${orderId}. Kiasi ni ${formatMoney(amount)}.`;
+  const waLink = `https://wa.me/255629899783?text=${encodeURIComponent(msg)}`;
+  
+  if (confirm(`Utatakiwa kulipa ${formatMoney(amount)} kwa njia uliyochagua awali.\n\nBofya OK kuwasiliana na Admin WhatsApp kuthibitisha malipo yako.`)) {
+    window.open(waLink, "_blank");
+  }
+};
 
 // ---------- Receipt ----------
 window.showReceipt = async (orderId) => {
@@ -2560,16 +2779,18 @@ window.showReceipt = async (orderId) => {
   
   const userBlock = await buildUserDetailsBlock(o);
   
-  const rows = (o.items || []).map(it => {
-  const lineTotal = parseMoney(it.price) * (it.qty || 1);
-  return `
-  <tr>
-    <td>${it.image ? `<img src="${it.image}" style="width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ""}${it.name}</td>
-    <td>${it.qty}</td>
-    <td>${it.price}</td>
-    <td>${formatMoney(lineTotal)}</td>
-  </tr>`;
-}).join("");
+  const rows = (o.items || []).map(it => `
+    <tr>
+      <td>${it.image ? `<img src="${it.image}" style="width:40px;height:40px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px;">` : ""}${it.name}</td>
+      <td>${it.qty}</td>
+      <td>${it.price}</td>
+      <td>$${((parseFloat(String(it.price).replace(/[^0-9.]/g,"")) || 0) * it.qty).toFixed(2)}</td>
+    </tr>`).join("");
+  
+  // Hati hii inaonyesha malipo yaliyofanyika na yanayodaiwa
+  const paymentStatus = o.status === 'completed' ? "✅ FULLY PAID" : "⏳ PARTIAL PAYMENT (ADVANCE)";
+  const paidAmount = o.advancePaid || o.grandTotal;
+  const balanceAmount = o.remainingBalance || 0;
   
   openDocWindow("Receipt — " + (o.reference || orderId.slice(0, 8)), `
     <div class="doc-wrap">
@@ -2582,8 +2803,9 @@ window.showReceipt = async (orderId) => {
       ${userBlock}
 
       <div class="doc-party">
-        <p><strong>Paid via:</strong> ${o.paymentMethodName || "—"} (${o.paymentType || ""})</p>
-        <p><strong>Payer:</strong> ${o.payerName || ""} · ${o.payerPhone || ""}</p>
+        <p><strong>Aina ya Malipo:</strong> ${o.paymentPlan === 'mkopo' ? 'Mkopo (Awamu)' : 'Cash (Advance)'}</p>
+        <p><strong>Njia ya Malipo:</strong> ${o.paymentMethodName || "—"}</p>
+        <p><strong>Mlipaji:</strong> ${o.payerName || ""} · ${o.payerPhone || ""}</p>
       </div>
 
       <table class="doc-table">
@@ -2591,16 +2813,15 @@ window.showReceipt = async (orderId) => {
         <tbody>${rows}</tbody>
       </table>
 
-    <div class="doc-totals">
-  <p>Subtotal: ${formatMoney(o.subtotal || 0)}</p>
-  <p>Shipping: ${formatMoney(o.shipTotal || 0)}</p>
-  <h3>Total: ${formatMoney(o.grandTotal || 0)}</h3>
-  <span class="paid-stamp">✅ PAID</span>
-</div>
+      <div class="doc-totals">
+        <p>Jumla Kuu (Total): ${formatMoney(o.grandTotal || 0)}</p>
+        <p style="color: #0369a1;">Kianzio Kilicholipwa (Advance): ${formatMoney(paidAmount)}</p>
+        ${balanceAmount > 0 ? `<p style="color: #dc2626; font-weight: bold;">Salio Linalodaiwa (Balance): ${formatMoney(balanceAmount)}</p>` : ''}
+        <h3>Status: ${paymentStatus}</h3>
+      </div>
 
       <div class="doc-foot">
-        <p>Approved on ${o.approvedAt?.toDate ? o.approvedAt.toDate().toLocaleString() : ""}</p>
-        <p>Thank you for your business!</p>
+        <p>Kumbuka: Hati hii inathibitisha malipo ya kianzio pekee. Hati kamili (Full Receipt) itatolewa baada ya malipo yote kukamilika.</p>
       </div>
     </div>
   `, { filename: "Receipt_" + (o.reference || orderId.slice(0, 8)) });
@@ -2614,21 +2835,20 @@ window.showInvoice = async (orderId) => {
   
   const userBlock = await buildUserDetailsBlock(o);
   
-  const rows = (o.items || []).map(it => {
-  const lineTotal = parseMoney(it.price) * (it.qty || 1);
-  return `
+  const rows = (o.items || []).map(it => `
     <tr>
       <td>${it.name}</td>
       <td>${it.qty}</td>
       <td>${it.price}</td>
-      <td>${formatMoney(lineTotal)}</td>
-    </tr>`;
-}).join("");
+      <td>$${((parseFloat(String(it.price).replace(/[^0-9.]/g,"")) || 0) * it.qty).toFixed(2)}</td>
+    </tr>`).join("");
+  
+  const balanceAmount = o.remainingBalance || 0;
   
   openDocWindow("Invoice — " + (o.reference || orderId.slice(0, 8)), `
     <div class="doc-wrap">
       <div class="doc-head">
-        <h1>📄 INVOICE</h1>
+        <h1>📄 INVOICE / MSTARI WA MALIPO</h1>
         <p class="doc-ref">Invoice #${o.reference || orderId.slice(0,8).toUpperCase()}</p>
         <p class="doc-date">${o.createdAt?.toDate ? o.createdAt.toDate().toLocaleString() : ""}</p>
       </div>
@@ -2640,11 +2860,19 @@ window.showInvoice = async (orderId) => {
         <tbody>${rows}</tbody>
       </table>
 
-       <div class="doc-totals">
-        <p>Subtotal: ${formatMoney(o.subtotal || 0)}</p>
-        <p>Shipping: ${formatMoney(o.shipTotal || 0)}</p>
-        <h3>Total Due: ${formatMoney(o.grandTotal || 0)}</h3>
-        <span class="paid-stamp">PAID — ${o.paymentMethodName || ""}</span>
+      <div class="doc-totals">
+        <p>Jumla Kuu (Total): ${formatMoney(o.grandTotal || 0)}</p>
+        <p>Iliyolipwa (Paid): ${formatMoney(o.advancePaid || o.grandTotal)}</p>
+        ${balanceAmount > 0 ? `<p style="color: #dc2626; font-weight: bold;">Inadaiwa (Due): ${formatMoney(balanceAmount)}</p>` : ''}
+        
+        <div style="margin-top: 15px; text-align: left; background: #f8fafc; padding: 10px; border-radius: 8px;">
+          <p><strong>Mpango wa Malipo (${o.paymentPlan === 'mkopo' ? 'Mkopo' : 'Cash'}):</strong></p>
+          ${o.paymentPlan === 'mkopo' ? `
+            <p>Mkopo wako umegawanywa mara 4. Unatakiwa kulipa <strong>${formatMoney(o.installmentAmount)}</strong> kila baada ya miezi 3.</p>
+          ` : `
+            <p>Unalipa kianzio cha nusu (50%). Salio la 50% utalipa pale mzigo unapofika bandarini Tanzania.</p>
+          `}
+        </div>
       </div>
     </div>
   `, { filename: "Invoice_" + (o.reference || orderId.slice(0, 8)) });
@@ -2680,48 +2908,92 @@ window.showDeliveryDocs = async (orderId) => {
 
 
 
-// ---------- Download everything ----------
+ // ---------- Download everything (Full Order Document) ----------
 window.downloadAll = async (orderId) => {
   const snap = await getDoc(doc(db, "orders", orderId));
-  if (!snap.exists()) return toast("Not found.", "error");
+  if (!snap.exists()) return toast("Order haipo.", "error");
   const o = snap.data();
   
-  // Build a single HTML file with everything
+  // Calculate line items
+  const rows = (o.items || []).map(it => {
+    const lineTotal = parseMoney(it.price) * (it.qty || 1);
+    return `<tr>
+      <td>${it.name}${it.colour ? ` (${it.colour})` : ""}</td>
+      <td>${it.qty}</td>
+      <td>${it.price}</td>
+      <td>${formatMoney(lineTotal)}</td>
+    </tr>`;
+  }).join("");
+  
+  // Payment Info
+  const isCompleted = o.status === 'completed';
+  const paidAmount = o.advancePaid || o.grandTotal || 0;
+  const balanceAmount = o.remainingBalance || 0;
+  const planName = o.paymentPlan === 'mkopo' ? 'Mkopo (Awamu 4)' : 'Cash (Advance 50%)';
+  
+  // Status Badge
+  const stampText = isCompleted ?
+    "✅ FULLY PAID & COMPLETED" :
+    "⏳ PARTIAL PAYMENT (ADVANCE RECEIVED)";
+  const stampColor = isCompleted ? "#22c55e" : "#f59e0b";
+  
+  // Build HTML
   const html = `
 <!DOCTYPE html>
-<html><head><meta charset="UTF-8"><title>Order ${o.reference}</title>
+<html><head><meta charset="UTF-8"><title>Order ${o.reference || orderId.slice(0,8)}</title>
 <style>
-  body{font-family:Arial,sans-serif;padding:30px;color:#1e293b}
-  h1{color:#0f172a}
+  body{font-family:Arial,sans-serif;padding:30px;color:#1e293b;max-width:800px;margin:auto}
+  h1{color:#0f172a;border-bottom:2px solid #e2e8f0;padding-bottom:10px}
   table{width:100%;border-collapse:collapse;margin:20px 0}
-  th,td{border:1px solid #cbd5e1;padding:8px;text-align:left}
-  th{background:#f1f5f9}
-  .stamp{color:#22c55e;font-weight:bold;font-size:1.3rem}
+  th,td{border:1px solid #cbd5e1;padding:10px;text-align:left}
+  th{background:#f1f5f9;font-weight:bold}
+  .box{background:#f8fafc;padding:15px;border-radius:8px;margin:15px 0;border:1px solid #e2e8f0}
+  .stamp{color:${stampColor};font-weight:bold;font-size:1.2rem;text-align:center;margin-top:20px;padding:10px;border:2px dashed ${stampColor};border-radius:8px}
+  .paid{color:#0369a1;font-weight:bold}
+  .due{color:#dc2626;font-weight:bold}
 </style></head>
 <body>
-  <h1>Order ${o.reference || orderId.slice(0,8)}</h1>
-  <p><strong>Date:</strong> ${o.createdAt?.toDate ? o.createdAt.toDate().toLocaleString() : ""}</p>
-  <p><strong>Customer:</strong> ${o.userName} · ${o.userPhone || ""}</p>
-  <p><strong>Payment:</strong> ${o.paymentMethodName} (${o.paymentType})</p>
-  <p><strong>Payer:</strong> ${o.payerName} · ${o.payerPhone || ""}</p>
-  <h2>Items</h2>
+  <h1>Hati ya Order (Order Document)</h1>
+  
+  <div class="box">
+    <p><strong>Order Ref:</strong> ${o.reference || orderId.slice(0,8).toUpperCase()}</p>
+    <p><strong>Tarehe:</strong> ${o.createdAt?.toDate ? o.createdAt.toDate().toLocaleString() : ""}</p>
+    <p><strong>Mteja:</strong> ${o.userName} · ${o.userPhone || ""}</p>
+    <p><strong>Mlipaji:</strong> ${o.payerName} · ${o.payerPhone || ""}</p>
+    ${o.payerNida ? `<p><strong>NIDA:</strong> ${o.payerNida}</p>` : ""}
+  </div>
+
+  <h2>Taarifa za Malipo (Payment Details)</h2>
+  <div class="box" style="background:#fffbeb; border-color:#fde68a;">
+    <p><strong>Aina ya Malipo:</strong> ${planName}</p>
+    <p><strong>Njia:</strong> ${o.paymentMethodName || "—"}</p>
+    <p class="paid">Kiasi Kilicholipwa (Advance): ${formatMoney(paidAmount)}</p>
+    ${balanceAmount > 0 ? `<p class="due">Salio Linalodaiwa: ${formatMoney(balanceAmount)}</p>` : ""}
+    ${o.paymentPlan === 'mkopo' && balanceAmount > 0 ? `
+      <p><strong>Awamu (4):</strong> ${formatMoney(o.installmentAmount)} kila baada ya miezi 3.</p>
+    ` : ""}
+  </div>
+
+  <h2>Bidhaa Zilizoagizwa (Items)</h2>
   <table>
-    <tr><th>Product</th><th>Qty</th><th>Price</th><th>Subtotal</th></tr>
-    ${(o.items||[]).map(it => {
-      const lineTotal = parseMoney(it.price) * (it.qty || 1);
-      return `<tr>
-        <td>${it.name}</td><td>${it.qty}</td><td>${it.price}</td>
-        <td>${formatMoney(lineTotal)}</td>
-      </tr>`;
-    }).join("")}
+    <tr><th>Bidhaa</th><th>Idadi</th><th>Bei</th><th>Jumla</th></tr>
+    ${rows}
   </table>
-  <p><strong>Subtotal:</strong> ${formatMoney(o.subtotal || 0)}</p>
-  <p><strong>Shipping:</strong> ${formatMoney(o.shipTotal || 0)}</p>
-  <h2>Total: ${formatMoney(o.grandTotal || 0)}</h2>
-  <p class="stamp">✅ APPROVED</p>
-  ${o.approvedAt?.toDate ? `<p>Approved on: ${o.approvedAt.toDate().toLocaleString()}</p>` : ""}
+  
+  <div style="text-align:right; margin-top:20px;">
+    <p>Jumla Ndogo (Subtotal): ${formatMoney((o.grandTotal || 0) - (o.shipTotal || 0))}</p>
+    <p>Usafirishaji (Shipping): ${formatMoney(o.shipTotal || 0)}</p>
+    <h2>Jumla Kuu (Grand Total): ${formatMoney(o.grandTotal || 0)}</h2>
+  </div>
+
+  <div class="stamp">${stampText}</div>
+  
+  <p style="text-align:center; color:#64748b; font-size:0.8rem; margin-top:30px;">
+    Hati hii imezalishwa kiotomatiki na mfumo wa Tz BIKES.
+  </p>
 </body></html>`;
   
+  // Download logic
   const blob = new Blob([html], { type: "text/html" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -2730,7 +3002,7 @@ window.downloadAll = async (orderId) => {
   a.click();
   URL.revokeObjectURL(url);
   
-  toast("📥 Downloaded full order document.", "success");
+  toast("📥 Hati ya Order imepakuliwa kikamilifu.", "success");
 };
 
 // ============================================================
@@ -3266,20 +3538,25 @@ function extractYoutubeId(url) {
 window.updateMediaField = updateMediaField;
 window.updateYoutubePreview = updateYoutubePreview;
 
-window.addToCart = async (productId, qty = 1, colour = "") => {
+window.addToCart = async (productId, qty = 1, colour = "", btnElement = null) => {
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inaongeza...");
   qty = Math.max(1, Math.min(99, parseInt(qty) || 1));
 
   if (!currentUser) {
     toast("Please log in to add items to your cart.", "warning");
+    if (btnElement) toggleButtonLoading(btnElement, false);
     setTimeout(() => { hideAllViews(); show($("authView")); }, 700);
     return;
   }
 
   const product = _allPublicProducts.find(p => p.id === productId);
-  if (!product) { toast("Product not found.", "error"); return; }
+  if (!product) { 
+    toast("Product not found.", "error"); 
+    if (btnElement) toggleButtonLoading(btnElement, false);
+    return; 
+  }
 
   try {
-    // Match by product + colour (different colours are separate cart lines)
     const existingQ = query(
       collection(db, "carts"),
       where("userId", "==", currentUser.uid),
@@ -3309,29 +3586,43 @@ window.addToCart = async (productId, qty = 1, colour = "") => {
       toast(`🛒 Added ${qty} item${qty > 1 ? "s" : ""}${colour ? " · " + colour : ""}!`, "success");
     }
 
-    $("productModal").classList.remove("active");
+    // ============================================================
+    // ONGEZA TAKWIMU YA "ADDED TO CART"
+    // ============================================================
+    try {
+      await updateDoc(doc(db, "products", productId), {
+        "stats.addedToCart": increment(1)
+      });
+    } catch (e) { console.error("Stats update error:", e); }
 
+    $("productModal").classList.remove("active");
     setTimeout(() => openUserCartPanel(), 400);
   } catch (err) {
     console.error("addToCart error:", err);
     toast("Failed to add to cart.", "error");
+  } finally {
+    if (btnElement) toggleButtonLoading(btnElement, false);
   }
 };
 
-// ============================================================
-// PLACE ORDER — adds item, then opens Payment modal directly
-// ============================================================
-window.placeOrder = async (productId, qty = 1, colour = "") => {
+window.placeOrder = async (productId, qty = 1, colour = "", btnElement = null) => {
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inatuma...");
+  
   qty = Math.max(1, Math.min(99, parseInt(qty) || 1));
 
   if (!currentUser) {
     toast("Please log in to place an order.", "warning");
+    if (btnElement) toggleButtonLoading(btnElement, false);
     setTimeout(() => { hideAllViews(); show($("authView")); }, 700);
     return;
   }
 
   const product = _allPublicProducts.find(p => p.id === productId);
-  if (!product) { toast("Product not found.", "error"); return; }
+  if (!product) { 
+    toast("Product not found.", "error"); 
+    if (btnElement) toggleButtonLoading(btnElement, false);
+    return; 
+  }
 
   try {
     const existingQ = query(
@@ -3348,16 +3639,12 @@ window.placeOrder = async (productId, qty = 1, colour = "") => {
     } else {
       await addDoc(collection(db, "carts"), {
         userId: currentUser.uid,
-        productId,
-        name: product.name,
-        price: product.price,
+        productId, name: product.name, price: product.price,
         image: product.image || product.mediaUrl || "",
         mediaType: product.mediaType || "image",
         shippingType: product.shippingType || "free",
         shippingFee: product.shippingFee || "Free",
-        colour: colour || "",
-        qty,
-        addedAt: serverTimestamp()
+        colour: colour || "", qty, addedAt: serverTimestamp()
       });
     }
 
@@ -3368,6 +3655,8 @@ window.placeOrder = async (productId, qty = 1, colour = "") => {
   } catch (err) {
     console.error("placeOrder error:", err);
     toast("Failed to place order.", "error");
+  } finally {
+    if (btnElement) toggleButtonLoading(btnElement, false);
   }
 };
 
@@ -3638,13 +3927,17 @@ card.appendChild(hintEl);
 
 
 // ============================================================
-// PAYMENT SYSTEM — USER SIDE
+// PAYMENT SYSTEM — USER SIDE (Cash & Mkopo)
 // ============================================================
 let _payMethods = [];
-let _payCurrentType = "bank";
+let _balMethods = [];
+let _balCurrentType = "bank";
+let _payCurrentType = "bank"; // bank, mobile, lipa
+let _payCurrentPlan = "cash"; // cash, mkopo
 let _payPendingOrder = null;
+let _payCalculatedAmounts = { total: 0, advance: 0, balance: 0 };
 
-// Load all active payment methods once
+// Load active payment methods
 onSnapshot(query(collection(db, "payments"), where("active", "==", true)), (snap) => {
   _payMethods = [];
   snap.forEach(d => _payMethods.push({ id: d.id, ...d.data() }));
@@ -3652,54 +3945,68 @@ onSnapshot(query(collection(db, "payments"), where("active", "==", true)), (snap
   populatePayMethods();
 });
 
+// Tabs for Bank/Mobile/Lipa
+document.querySelectorAll(".pay-method-tab").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".pay-method-tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    _payCurrentType = btn.dataset.methodtype;
+    populatePayMethods();
+  });
+});
+
+// Tabs for Cash / Mkopo
+document.querySelectorAll(".pay-type-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".pay-type-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    _payCurrentPlan = btn.dataset.paytype;
+    
+    // Toggle UI
+    if (_payCurrentPlan === "cash") {
+      $("cashInfoBox").classList.remove("hidden");
+      $("mkopoInfoBox").classList.add("hidden");
+      $("mkopoExtraFields").classList.add("hidden");
+    } else {
+      $("cashInfoBox").classList.add("hidden");
+      $("mkopoInfoBox").classList.remove("hidden");
+      $("mkopoExtraFields").classList.remove("hidden");
+    }
+  });
+});
+
 function populatePayMethods() {
   const sel = $("payMethodSelect");
   if (!sel) return;
   sel.innerHTML = "";
-
+  
   const filtered = _payMethods.filter(m => m.type === _payCurrentType);
-
+  
   if (filtered.length === 0) {
-    sel.innerHTML = `<option value="__fallback__">⚠️ No ${_payCurrentType} method configured — use manual</option>`;
-    showFallback();
+    sel.innerHTML = `<option value="__manual__">⚠️ Hakuna njia iliyowekwa (Tumia maelezo ya mkono)</option>`;
+    $("payMethodDetails").classList.add("hidden");
     return;
   }
-
-  sel.innerHTML = `<option value="">— Select ${_payCurrentType} method —</option>`;
+  
+  sel.innerHTML = `<option value="">— Chagua Njia —</option>`;
   filtered.forEach(m => {
     const opt = document.createElement("option");
     opt.value = m.id;
     opt.textContent = m.name;
     sel.appendChild(opt);
   });
-
-  hideFallback();
-  $("payMethodDetails").classList.add("hidden");
 }
-
-// Type selector
-document.querySelectorAll(".pay-type-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".pay-type-btn").forEach(b => b.classList.remove("active"));
-    btn.classList.add("active");
-    _payCurrentType = btn.dataset.paytype;
-    populatePayMethods();
-  });
-});
 
 $("payMethodSelect")?.addEventListener("change", (e) => {
   const id = e.target.value;
-  if (id === "__fallback__") { showFallback(); return; }
   const m = _payMethods.find(x => x.id === id);
-  if (!m) { hideFallback(); return; }
-
-  hideFallback();
-  const box = $("payMethodDetails");
-  box.classList.remove("hidden");
+  if (!m) { $("payMethodDetails").classList.add("hidden"); return; }
+  
+  $("payMethodDetails").classList.remove("hidden");
   $("payMethodName").textContent = m.name || "";
   $("payAccountName").textContent = m.accountName ? "👤 " + m.accountName : "";
   $("payAccountNumber").textContent = m.accountNumber ? "🔢 " + m.accountNumber : "";
-
+  
   const lipa = $("payLipaNumber");
   if (m.lipaNumber) {
     lipa.textContent = "🔢 Lipa No: " + m.lipaNumber;
@@ -3707,58 +4014,68 @@ $("payMethodSelect")?.addEventListener("change", (e) => {
   } else {
     lipa.classList.add("hidden");
   }
-
+  
   $("payInstructions").textContent = m.instructions || autoInstructions(m);
 });
 
-function showFallback() {
-  $("payMethodDetails").classList.add("hidden");
-  $("payFallback").classList.remove("hidden");
-}
-function hideFallback() {
-  $("payFallback").classList.add("hidden");
-}
-
-// Auto instructions generator (used when admin leaves it blank)
-function autoInstructions(m) {
-  const t = m.type;
-  if (t === "bank") {
-    return `1. Go to your bank app or branch\n2. Transfer to Account Name: ${m.accountName}\n3. Account Number: ${m.accountNumber}\n4. Enter amount shown above\n5. Save the confirmation SMS / receipt\n6. Submit this form and wait for approval`;
-  }
-  if (t === "mobile") {
-    return `1. Dial your mobile money menu (*150*00# etc.)\n2. Choose "Send Money"\n3. Enter number: ${m.phone || m.accountNumber}\n4. Enter amount shown above\n5. Confirm with your PIN\n6. Save the SMS confirmation\n7. Submit this form and wait for approval`;
-  }
-  if (t === "lipa") {
-    return `1. Dial mobile money menu\n2. Choose "Lipa kwa Simu" / "Pay by Number"\n3. Enter Lipa No: ${m.lipaNumber}\n4. Enter amount shown above\n5. Confirm with your PIN\n6. Save the SMS confirmation\n7. Submit this form and wait for approval`;
-  }
-  return "Follow the payment instructions provided by admin.";
-}
-
+// Open Payment Modal
 window.openPaymentModal = (cartItems) => {
   if (!currentUser) {
-    toast("Please log in first.", "warning");
+    toast("Tafadhali ingia kwanza.", "warning");
     setTimeout(() => { hideAllViews(); show($("authView")); }, 700);
     return;
   }
   if (!cartItems || cartItems.length === 0) {
-    toast("Your cart is empty.", "warning");
+    toast("Cart yako ni tupu.", "warning");
     return;
   }
 
   _payPendingOrder = cartItems;
 
-  const grand = cartItems.reduce((sum, c) => {
-    const p = parseFloat(String(c.price).replace(/[^0-9.]/g, "")) || 0;
-    const s = c.shippingType === "paid"
-      ? (parseFloat(String(c.shippingFee).replace(/[^0-9.]/g, "")) || 0) : 0;
-    return sum + p * (c.qty || 1) + s;
-  }, 0);
+  // Calculate totals
+  let subtotal = 0, shipTotal = 0;
+  cartItems.forEach(c => {
+    const p = parseMoney(c.price);
+    const s = c.shippingType === "paid" ? parseMoney(c.shippingFee) : 0;
+    subtotal += p * (c.qty || 1);
+    shipTotal += s;
+  });
+  
+  const total = subtotal + shipTotal;
+  const advance = total / 2;
+  const balance = total - advance;
+  const installment = balance / 4; // Mgawanyo wa 4 kwa Mkopo
 
- $("payGrandTotal").textContent = formatMoney(grand);
+  _payCalculatedAmounts = { total, advance, balance, installment };
+
+  // Populate UI
+  $("payGrandTotal").textContent = formatMoney(total);
+  $("advanceAmountDisplay").textContent = formatMoney(advance);
+  $("mkopoAdvanceDisplay").textContent = formatMoney(advance);
+  $("mkopoBalanceDisplay").textContent = formatMoney(balance);
+
+  // Reset steps
   $("payStep1").classList.remove("hidden");
   $("payStep2").classList.add("hidden");
-  $("payFullName").value = currentUserData?.username || "";
+  $("payError").textContent = "";
+  
+  // Default plan to Cash
+  _payCurrentPlan = "cash";
+  document.querySelectorAll(".pay-type-btn").forEach(b => {
+    b.classList.toggle("active", b.dataset.paytype === "cash");
+  });
+  $("cashInfoBox").classList.remove("hidden");
+  $("mkopoInfoBox").classList.add("hidden");
+  $("mkopoExtraFields").classList.add("hidden");
+
+  // Pre-fill user info
+  $("payFullName").value = currentUserData?.fullName || currentUserData?.username || "";
   $("payPhoneOrAccount").value = currentUserData?.phone || "";
+  
+  // Reset Mkopo fields
+  $("payNida").value = "";
+  $("payKins").value = "";
+  $("payBankAccount").value = "";
 
   $("paymentModal").classList.add("active");
   document.body.style.overflow = "hidden";
@@ -3769,93 +4086,117 @@ window.closePaymentModal = () => {
   document.body.style.overflow = "";
 };
 
-// ---------- Submit payment ----------
+// Submit Payment
 window.submitPayment = async () => {
+  const btn = $("paySubmitBtn");
+  toggleButtonLoading(btn, true, "Inatuma...");
+
   const fullName = $("payFullName").value.trim();
   const phoneOrAcc = $("payPhoneOrAccount").value.trim();
   const methodId = $("payMethodSelect").value;
 
   if (!fullName || !phoneOrAcc) {
-    toast("Please fill in your name and phone/account number.", "warning");
+    toast("Jaza jina na namba ya simu/account.", "warning");
+    toggleButtonLoading(btn, false);
     return;
   }
-  if (!_payPendingOrder || _payPendingOrder.length === 0) {
-    toast("Cart is empty.", "error");
-    return;
+
+  if (_payCurrentPlan === "mkopo") {
+    const nida = $("payNida").value.trim();
+    const kins = $("payKins").value.trim();
+    if (!nida || !kins) {
+      toast("Kwa Mkopo, Namba ya NIDA na Taarifa muhimu (Kins) zinatakiwa.", "warning");
+      toggleButtonLoading(btn, false);
+      return;
+    }
   }
 
   const method = _payMethods.find(m => m.id === methodId) || {
-    id: "__manual__",
-    name: "Manual / Unconfigured",
-    type: _payCurrentType
+    id: "__manual__", name: "Manual", type: _payCurrentType
   };
 
-  // Compute totals
-  let subtotal = 0, shipTotal = 0;
-  const items = _payPendingOrder.map(c => {
-  const price = parseMoney(c.price);
-  const ship = c.shippingType === "paid" ? parseMoney(c.shippingFee) : 0;
-  const qty = c.qty || 1;
-  subtotal += price * qty;
-  shipTotal += ship;
-  return {
-    productId: c.productId,
-    name: c.name,
-    price: c.price,
-    qty,
-    image: c.image || "",
-    colour: c.colour || "", // ← NEW
-    shippingFee: c.shippingFee || "Free",
-    shippingType: c.shippingType || "free"
-  };
-});
+  const items = _payPendingOrder.map(c => ({
+    productId: c.productId, name: c.name, price: c.price,
+    qty: c.qty || 1, image: c.image || "", colour: c.colour || "",
+    shippingFee: c.shippingFee || "Free", shippingType: c.shippingType || "free"
+  }));
 
   const reference = "ORD-" + Date.now().toString(36).toUpperCase();
 
-  try {
-    await addDoc(collection(db, "orders"), {
-      userId: currentUser.uid,
-      userName: currentUserData.username || "",
-      userPhone: currentUserData.phone || "",
-      items,
-      subtotal, shipTotal,
-      grandTotal: subtotal + shipTotal,
-      paymentMethodId: method.id,
-      paymentMethodName: method.name,
-      paymentType: method.type,
-      payerName: fullName,
-      payerPhone: phoneOrAcc,
-      reference,
-      status: "pending",
-      createdAt: serverTimestamp()
-    });
+  const orderData = {
+    userId: currentUser.uid,
+    userName: currentUserData.username || "",
+    userPhone: currentUserData.phone || "",
+    items,
+    subtotal: _payCalculatedAmounts.total,
+    grandTotal: _payCalculatedAmounts.total,
+    
+    paymentPlan: _payCurrentPlan,
+    advancePaid: _payCalculatedAmounts.advance,
+    remainingBalance: _payCalculatedAmounts.balance,
+    installmentAmount: _payCurrentPlan === "mkopo" ? _payCalculatedAmounts.installment : 0,
+    
+    installments: _payCurrentPlan === "mkopo" ? [
+      { id: 1, amount: _payCalculatedAmounts.installment, status: 'unpaid', dueDate: null },
+      { id: 2, amount: _payCalculatedAmounts.installment, status: 'unpaid', dueDate: null },
+      { id: 3, amount: _payCalculatedAmounts.installment, status: 'unpaid', dueDate: null },
+      { id: 4, amount: _payCalculatedAmounts.installment, status: 'unpaid', dueDate: null }
+    ] : [],
+    
+    paymentMethodId: method.id,
+    paymentMethodName: method.name,
+    paymentType: method.type,
+    
+    payerName: fullName,
+    payerPhone: phoneOrAcc,
+    payerNida: _payCurrentPlan === "mkopo" ? $("payNida").value.trim() : "",
+    payerKins: _payCurrentPlan === "mkopo" ? $("payKins").value.trim() : "",
+    payerBankAccount: _payCurrentPlan === "mkopo" ? $("payBankAccount").value.trim() : "",
 
-    // Clear user's cart
+    reference,
+    status: "pending_advance",
+    createdAt: serverTimestamp()
+  };
+
+  try {
+    // 1. Save Order
+    await addDoc(collection(db, "orders"), orderData);
+
+    // 2. Clear user's cart
     const cartQ = query(collection(db, "carts"), where("userId", "==", currentUser.uid));
     const cartSnap = await getDocs(cartQ);
     await Promise.all(cartSnap.docs.map(d => deleteDoc(doc(db, "carts", d.id))));
 
+    // ============================================================
+    // ONGEZA TAKWIMU YA "ORDERS" KWA KILA BIDHAA
+    // ============================================================
+    for (const item of items) {
+      if (item.productId) {
+        try {
+          await updateDoc(doc(db, "products", item.productId), {
+            "stats.orders": increment(item.qty || 1)
+          });
+        } catch (e) { console.error("Stats update error:", e); }
+      }
+    }
+
+    // 3. Show success
     $("payReference").textContent = reference;
+    $("payStep2Msg").textContent = _payCurrentPlan === "cash" 
+      ? "Umealipa kianzio cha Cash. Admin anahakiki malipo yako."
+      : "Maombi ya Mkopo yamepokelewa. Admin anahakiki taarifa zako.";
+      
     $("payStep1").classList.add("hidden");
     $("payStep2").classList.remove("hidden");
-    toast("✅ Payment submitted! Awaiting admin approval.", "success");
+    toast("✅ Maombi yamefanikiwa!", "success");
+
   } catch (err) {
     console.error(err);
-    toast("Failed to submit payment.", "error");
+    toast("Imeshindikana kutuma maombi. Jaribu tena.", "error");
+  } finally {
+    toggleButtonLoading(btn, false);
   }
 };
-
-// Override udCheckout to open payment modal with cart contents
-window.udCheckout = async () => {
-  if (!currentUser) return;
-  const q = query(collection(db, "carts"), where("userId", "==", currentUser.uid));
-  const snap = await getDocs(q);
-  if (snap.empty) { toast("Cart is empty.", "warning"); return; }
-  const items = [];
-  snap.forEach(d => items.push({ id: d.id, ...d.data() }));
-  openPaymentModal(items);
-};
-
 // ============================================================
 // ADMIN — PAYMENT METHODS CRUD
 // ============================================================
@@ -4013,39 +4354,94 @@ function setupOrdersAdmin() {
 }
 
 function renderOrderCard(o, isPending) {
-  const badgeClass = o.status === "approved" ? "on" : o.status === "rejected" ? "off" : "warn";
-  const badgeText  = o.status === "approved" ? "✅ Approved" :
-                     o.status === "rejected" ? "❌ Rejected" : "⏳ Pending";
+  // 1. BADGES (Hali ya Order)
+  const badgeClass = o.status === "completed" ? "on" : (o.status === "rejected_balance" || o.status === "rejected") ? "off" : "warn";
+  let badgeText = "⏳ Inasubiri";
+  if (o.status === "pending_advance") badgeText = "⏳ Inasubiri Advance";
+  else if (o.status === "approved") badgeText = "✅ Advance Imelipwa";
+  else if (o.status === "arrived_dar") badgeText = "🚢 Bandarini (Dai Salio)";
+  else if (o.status === "pending_balance") badgeText = "⏳ Salio Linahakikiwa";
+  else if (o.status === "rejected_balance") badgeText = "❌ Salio Limekataliwa";
+  else if (o.status === "completed") badgeText = "✅ Umekamilika";
+  else if (o.status === "rejected") badgeText = "❌ Imekataliwa";
+  
+  // 2. ITEMS
   const itemsHtml = (o.items || []).map(it => `
-  <div class="bill-item">
-    ${it.image ? `<img src="${it.image}" alt="">` : ""}
-    <div class="bill-item-info">
-      <p><strong>${it.name}</strong>${it.colour ? ` <span class="colour-tag">${it.colour}</span>` : ""}</p>
-      <p>Qty: ${it.qty} · ${it.price}</p>
-    </div>
-  </div>`).join("");
-
+    <div class="bill-item">
+      ${it.image ? `<img src="${it.image}" alt="">` : ""}
+      <div class="bill-item-info">
+        <p><strong>${it.name}</strong>${it.colour ? ` <span class="colour-tag">${it.colour}</span>` : ""}</p>
+        <p>Qty: ${it.qty} · ${it.price}</p>
+      </div>
+    </div>`).join("");
+  
+  // 3. TAARIFA ZA ZIADA (Mkopo au Malipo ya Salio)
+  let extraDetails = "";
+  
+  // A. Kama ni Mkopo (Onyesha NIDA na Kins)
+  if (o.paymentPlan === "mkopo") {
+    extraDetails += `
+      <div style="background: #f8fafc; padding: 10px; border-radius: 8px; font-size: 0.85rem; margin-top: 8px;">
+        <p><strong>Taarifa za Mkopo:</strong> NIDA: ${o.payerNida || "—"} | Kins: ${o.payerKins || "—"}</p>
+      </div>
+    `;
+  }
+  
+  // B. Kama kuna malipo ya salio yanayohakikiwa (Onyesha taarifa za mlipaji)
+  if (o.status === "pending_balance" && o.balancePaymentDetails) {
+    extraDetails += `
+      <div style="background: #f0f9ff; padding: 10px; border-radius: 8px; font-size: 0.85rem; margin-top: 8px; border: 1px solid #bae6fd;">
+        <p><strong>Mlipaji wa Salio:</strong> ${o.balancePaymentDetails.payerName || "—"} (${o.balancePaymentDetails.payerPhone || "—"})</p>
+        <p><strong>Njia:</strong> ${o.balancePaymentDetails.methodName || "—"} (${o.balancePaymentDetails.methodType || "—"})</p>
+      </div>
+    `;
+  }
+  
+  // 4. KADI
   const div = document.createElement("div");
   div.className = "ud-item bill-card";
   div.innerHTML = `
     <div class="bill-head">
       <div>
-        <h5>${o.reference || o.id.slice(0,8)}</h5>
+        <h5>${o.reference || o.id.slice(0,8)} - ${o.paymentPlan ? o.paymentPlan.toUpperCase() : 'CASH'}</h5>
         <p class="bill-date">${o.userName} · ${o.userPhone || ""}</p>
-        <p class="bill-date">Paid via ${o.paymentMethodName} (${o.paymentType})</p>
-        <p class="bill-date">Payer: ${o.payerName} · ${o.payerPhone}</p>
       </div>
       <span class="ad-badge ${badgeClass}">${badgeText}</span>
     </div>
+    
     <div class="bill-items">${itemsHtml}</div>
-    <div class="bill-total">
-      <span>Total</span><strong>${formatMoney(o.grandTotal || 0)}</strong>
+    ${extraDetails}
+    
+    <div class="bill-total" style="flex-direction: column; align-items: flex-start; gap: 4px; margin-top: 10px;">
+      <div><span>Jumla (Total):</span> <strong>${formatMoney(o.grandTotal)}</strong></div>
+      <div style="color: #dc2626;"><span>Salio (Balance):</span> <strong>${formatMoney(o.remainingBalance || 0)}</strong></div>
     </div>
-    ${isPending ? `
-      <div class="bill-actions">
-        <button class="btn-primary" onclick="approveOrder('${o.id}')">✅ Approve</button>
-        <button class="btn-delete" onclick="rejectOrder('${o.id}')">❌ Reject</button>
-      </div>` : ""}
+    
+    <div class="bill-actions">
+      <!-- KITUFE CHA KUIDHINISHA ADVANCE -->
+      ${o.status === "pending_advance" ? `
+        <button class="btn-primary" onclick="approveOrder('${o.id}')">✅ Thibitisha Advance</button>
+        <button class="btn-delete" onclick="rejectOrder('${o.id}')">❌ Kataa Advance</button>
+      ` : ""}
+      
+      <!-- KITUFE CHA KUIDHINISHA MALIPO YA SALIO -->
+      ${o.status === "pending_balance" ? `
+        <button class="btn-primary" style="background: #22c55e;" onclick="approveBalance('${o.id}')">✅ Thibitisha Malipo</button>
+        <button class="btn-delete" onclick="rejectBalance('${o.id}')">❌ Kataa Malipo</button>
+      ` : ""}
+      
+      <!-- KAMA MZIGO UMEFIKA BANDARINI LAKINI MTEAJA HAJALIPA -->
+      ${o.status === "arrived_dar" ? `
+        <p style="font-size: 0.85rem; color: #64748b; width: 100%; text-align: center; padding: 8px; background: #f1f5f9; border-radius: 6px;">
+          ⏳ Inasubiri mteja alipe salio...
+        </p>
+      ` : ""}
+      
+      <!-- KAMA UMESHAKAMILIKA -->
+      ${o.status === "completed" ? `
+        <button class="btn-secondary" onclick="downloadAll('${o.id}')">📄 Pakua Hati</button>
+      ` : ""}
+    </div>
   `;
   return div;
 }
@@ -4055,33 +4451,51 @@ function renderOrderCard(o, isPending) {
 // ============================================================
 let _approveOrderId = null;
 
-window.approveOrder = async (id) => {
+window.approveOrder = async (id, btnElement) => {
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inathibitisha...");
+  if (!confirm("Thibitisha malipo ya Advance?")) {
+    if (btnElement) toggleButtonLoading(btnElement, false);
+    return;
+  }
+  
   try {
-    const snap = await getDoc(doc(db, "orders", id));
-    if (!snap.exists()) { toast("Order not found.", "error"); return; }
+    const orderSnap = await getDoc(doc(db, "orders", id));
+    if (!orderSnap.exists()) return;
+    const order = orderSnap.data();
     
-    const order = snap.data();
-    _approveOrderId = id;
+    await updateDoc(doc(db, "orders", id), {
+      status: "approved",
+      approvedAt: serverTimestamp(),
+      approvedBy: currentUser.uid
+    });
     
-    // Fill header
-    $("approveOrderInfo").textContent =
-      `Order: ${order.reference || id.slice(0, 8)} · ` +
-      `${order.userName || ""} · ${formatMoney(order.grandTotal || 0)}`;
+    await addDoc(collection(db, "progress"), {
+      userId: order.userId,
+      orderId: id,
+      orderRef: order.reference || id.slice(0, 8).toUpperCase(),
+      productName: (order.items?.[0]?.name || "Order") + (order.items?.length > 1 ? ` +${order.items.length - 1} more` : ""),
+      price: order.grandTotal,
+      items: order.items || [],
+      trackingId: "TRK-" + Date.now().toString(36).toUpperCase(),
+      stage: 1,
+      stages: [
+        { key: 1, label: "Order Confirmed", place: "China Warehouse", done: true, at: new Date().toISOString() },
+        { key: 2, label: "Packed & Ready", place: "China Warehouse", done: false, at: null },
+        { key: 3, label: "In Transit (Safarini)", place: "China → Tanzania", done: false, at: null },
+        { key: 4, label: "Arrived Dar es Salaam", place: "Dar es Salaam", done: false, at: null },
+        { key: 5, label: "Delivered", place: "Customer Address", done: false, at: null }
+      ],
+      contactPhone: order.userPhone || "",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
     
-    // Defaults
-    $("approveFromInput").value = "Guangzhou, China";
-    $("approveToInput").value = "Dar es Salaam, Tanzania";
-    $("approveTrackingInput").value = "";
-    $("approveNoteInput").value = "";
-    $("approveError").textContent = "";
-    
-    $("approveOrderModal").classList.add("active");
-    document.body.style.overflow = "hidden";
-    
-    setTimeout(() => $("approveFromInput")?.focus(), 150);
+    toast("✅ Advance imethibitishwa. Mzigo umesajiliwa kwenye Shipments.", "success");
   } catch (err) {
     console.error(err);
-    toast("Failed to load order.", "error");
+    toast("Imeshindikana kuthibitisha.", "error");
+  } finally {
+    if (btnElement) toggleButtonLoading(btnElement, false);
   }
 };
 
@@ -4408,29 +4822,40 @@ list.appendChild(div);
 }
 
 // Advance one stage
-window.advanceProgress = async (id) => {
+window.advanceProgress = async (progressId) => {
   try {
-    const snap = await getDoc(doc(db, "progress", id));
-    if (!snap.exists()) return toast("Not found.", "error");
+    const snap = await getDoc(doc(db, "progress", progressId));
+    if (!snap.exists()) return;
     const p = snap.data();
-
-    const next = Math.min(5, (p.stage || 1) + 1);
-    const stages = (p.stages || []).map(s => ({
+    
+    const nextStage = Math.min(5, (p.stage || 1) + 1);
+    const updatedStages = (p.stages || []).map(s => ({
       ...s,
-      done: s.key <= next,
-      at: s.key <= next && !s.at ? new Date().toISOString() : s.at
+      done: s.key <= nextStage,
+      at: s.key <= nextStage && !s.at ? new Date().toISOString() : s.at
     }));
-
-    await updateDoc(doc(db, "progress", id), {
-      stage: next,
-      stages,
+    
+    // 1. Update Progress doc
+    await updateDoc(doc(db, "progress", progressId), {
+      stage: nextStage,
+      stages: updatedStages,
       updatedAt: serverTimestamp()
     });
-
-    toast(`✅ Advanced to stage ${next}/5`, "success");
+    
+    // 2. Detection: Kama stage ni 4, badilisha Order status kuwa arrived_dar
+    if (nextStage === 4 && p.orderId) {
+      await updateDoc(doc(db, "orders", p.orderId), {
+        status: "arrived_dar",
+        arrivedAt: serverTimestamp()
+      });
+      toast("🚢 Mzigo umefika Dar! Mteja atadaiwa salio.", "success", 5000);
+    } else {
+      toast(`✅ Mzigo umefika stage ${nextStage}/5`, "success");
+    }
+    
   } catch (err) {
     console.error(err);
-    toast("Failed to advance.", "error");
+    toast("Imeshindikana ku-advance.", "error");
   }
 };
 
@@ -5199,43 +5624,6 @@ window.deleteSubscriber = async (id) => {
   toast("Subscriber removed.", "success");
 };
 
-aboutForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const id = document.getElementById("aboutId").value;
-  const title = document.getElementById("aboutTitleInput").value.trim();
-  const description = document.getElementById("aboutDescInput").value;
-  const image = document.getElementById("aboutImageInput").value.trim();
-  const link = document.getElementById("aboutLinkInput").value = "";
-  const order = parseInt(document.getElementById("aboutOrderInput").value) || 1;
-  const active = document.getElementById("aboutActiveInput").checked;
-
-  if (!title || !description.trim()) {
-    toast("Title and description are required.", "warning");
-    return;
-  }
-
-  const data = {
-    title, description, image,
-    link,                                  // ← NEW
-    order, active,
-    updatedAt: serverTimestamp()
-  };
-
-  try {
-    if (id) {
-      await updateDoc(doc(db, "aboutItems", id), data);
-      toast("About item updated.", "success");
-    } else {
-      data.createdAt = serverTimestamp();
-      await addDoc(collection(db, "aboutItems"), data);
-      toast("About item added.", "success");
-    }
-    resetAboutForm();
-  } catch (err) {
-    console.error(err);
-    toast("Save failed.", "error");
-  }
-});
 
 // ============================================================
 // COLOUR NAME → CSS VALUE (for swatches)
@@ -5783,3 +6171,746 @@ function highlightAdminMatches(html, query) {
     );
   });
 }
+
+// ============================================================
+// ADMIN — MKOPO & CASH CONTROLS
+// ============================================================
+
+// 1. Weka Mzigo Umefika Bandari
+window.markArrived = async (id) => {
+  if (!confirm("Weka mzigo kuwa umefika Bandari ya Tanzania? Mteja atadaiwa salio.")) return;
+  try {
+    await updateDoc(doc(db, "orders", id), {
+      status: "arrived_dar",
+      arrivedAt: serverTimestamp()
+    });
+    toast("✅ Mzigo umewekwa kama umefika. Mteja atadaiwa salio.", "success");
+  } catch (err) {
+    console.error(err); toast("Imeshindikana.", "error");
+  }
+};
+
+// 2. Kamilisha Order (Baada ya mteja kulipa salio)
+window.markCompleted = async (id) => {
+  if (!confirm("Thibitisha kuwa mteja amelipa salio lote na kukamilisha order hii?")) return;
+  try {
+    await updateDoc(doc(db, "orders", id), {
+      status: "completed",
+      completedAt: serverTimestamp()
+    });
+    toast("✅ Order imekamilika!", "success");
+  } catch (err) {
+    console.error(err); toast("Imeshindikana.", "error");
+  }
+};
+
+window.udCheckout = async (btnElement = null) => {
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inatayarisha...");
+  
+  if (!currentUser) {
+    toast("Tafadhali ingia kwanza.", "warning");
+    if (btnElement) toggleButtonLoading(btnElement, false);
+    return;
+  }
+  
+  try {
+    const q = query(collection(db, "carts"), where("userId", "==", currentUser.uid));
+    const snap = await getDocs(q);
+    
+    if (snap.empty) {
+      toast("Cart yako ni tupu. Ongeza bidhaa kwanza.", "warning");
+      if (btnElement) toggleButtonLoading(btnElement, false);
+      return;
+    }
+    
+    const items = [];
+    snap.forEach(d => items.push({ id: d.id, ...d.data() }));
+    openPaymentModal(items);
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana kufungua malipo.", "error");
+  } finally {
+    if (btnElement) toggleButtonLoading(btnElement, false);
+  }
+};
+// ============================================================
+// CONFIRM RECEIPT (USER SIDE)
+// ============================================================
+let _currentOrderToConfirm = null;
+
+window.openConfirmReceiptModal = (orderId) => {
+  _currentOrderToConfirm = orderId;
+  document.getElementById("confirmReceiptModal").classList.add("active");
+};
+
+window.closeConfirmReceiptModal = () => {
+  _currentOrderToConfirm = null;
+  document.getElementById("confirmReceiptModal").classList.remove("active");
+};
+
+window.confirmBikeReceived = async (btnElement = null) => {
+  if (!_currentOrderToConfirm) return;
+  
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inathibitisha...");
+  else {
+    const modalBtn = document.querySelector("#confirmReceiptModal .btn-confirm-delete");
+    if (modalBtn) toggleButtonLoading(modalBtn, true, "Inathibitisha...");
+  }
+  
+  try {
+    await updateDoc(doc(db, "orders", _currentOrderToConfirm), {
+      status: "completed",
+      userConfirmedReceipt: true,
+      receivedAt: serverTimestamp()
+    });
+    
+    toast("✅ Asante! Umethibitisha kupokea bike yako.", "success");
+    closeConfirmReceiptModal();
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana kuthibitisha. Jaribu tena.", "error");
+  } finally {
+    if (btnElement) {
+      toggleButtonLoading(btnElement, false);
+    } else {
+      const modalBtn = document.querySelector("#confirmReceiptModal .btn-confirm-delete");
+      if (modalBtn) toggleButtonLoading(modalBtn, false);
+    }
+  }
+};
+
+window.requestArrival = async (orderId) => {
+  const confirmArrival = confirm("Je, una uhakika mzigo wako umefika Bandari Tanzania? \n\nUkibonyeza OK, Admin atahakiki na kukuwekea Salio la kulipa.");
+  
+  if (!confirmArrival) return;
+
+  try {
+    // Tunaweka status kuwa arrived_dar na kumtaka admin athibitishe
+    await updateDoc(doc(db, "orders", orderId), {
+      status: "arrived_dar",
+      arrivedAt: serverTimestamp()
+    });
+    toast("✅ Asante! Admin amejulishwa. Salio litakuja kwenye akaunti yako.", "success");
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana. Jaribu tena.", "error");
+  }
+}
+
+// ============================================================
+// LOGIC YA MALIPO YA SALIO (BALANCE / INSTALLMENTS)
+// ============================================================
+
+let _currentBalanceOrder = null;
+
+window.openInstallmentPaymentModal = async (orderId) => {
+  const snap = await getDoc(doc(db, "orders", orderId));
+  if (!snap.exists()) return;
+  
+  const o = snap.data();
+  _currentBalanceOrder = { id: orderId, ...o };
+
+  // Kama ni Mkopo, chukua kiasi cha awamu (installment), kama ni Cash chukua salio lote
+  const amountToPay = o.paymentPlan === 'mkopo' ? o.installmentAmount : o.remainingBalance;
+
+  $("modalPayAmount").textContent = formatMoney(amountToPay);
+  $("modalOrderId").value = orderId;
+  
+  $("payBalanceModal").classList.add("active");
+  document.body.style.overflow = "hidden";
+};
+
+window.closeBalanceModal = () => {
+  $("payBalanceModal").classList.remove("active");
+  document.body.style.overflow = "";
+  _currentBalanceOrder = null;
+};
+
+window.sendBalanceWhatsApp = () => {
+  if (!_currentBalanceOrder) return;
+
+  const amountToPay = _currentBalanceOrder.paymentPlan === 'mkopo' 
+    ? _currentBalanceOrder.installmentAmount 
+    : _currentBalanceOrder.remainingBalance;
+
+  const msg = `Habari Admin, 
+Nataka kulipa ${_currentBalanceOrder.paymentPlan === 'mkopo' ? 'Awamu ya Mkopo' : 'Salio la Mzigo'}.
+Order Ref: ${_currentBalanceOrder.reference}
+Kiasi: ${formatMoney(amountToPay)}
+Jina: ${_currentBalanceOrder.userName}
+
+Tafadhali nithibitishe malipo yangu.`;
+
+  const waLink = `https://wa.me/255629899783?text=${encodeURIComponent(msg)}`;
+  window.open(waLink, "_blank");
+};
+
+// ============================================================
+// ADMIN: KUKAMILISHA MALIPO (Kupunguza Salio)
+// ============================================================
+// Hii inatumiwa na Admin akiwa kwenye Admin Panel kuweka kuwa mteja amelipa
+window.adminReceivePayment = async (orderId) => {
+  if (!confirm("Je, umethibitisha kuwa mteja amelipa kiasi hiki?")) return;
+
+  try {
+    const snap = await getDoc(doc(db, "orders", orderId));
+    if (!snap.exists()) return;
+    const o = snap.data();
+
+    let newBalance = o.remainingBalance;
+    let newAdvancePaid = o.advancePaid || 0;
+    let newStatus = o.status;
+
+    if (o.paymentPlan === 'mkopo') {
+      // Punguza kwa awamu moja
+      newBalance = Math.max(0, o.remainingBalance - o.installmentAmount);
+      newAdvancePaid += o.installmentAmount;
+    } else {
+      // Cash: lipa yote yaliyobaki
+      newBalance = 0;
+      newAdvancePaid = o.grandTotal;
+    }
+
+    if (newBalance === 0) {
+      newStatus = "completed"; // Amemaliza malipo yote
+    }
+
+    await updateDoc(doc(db, "orders", orderId), {
+      remainingBalance: newBalance,
+      advancePaid: newAdvancePaid,
+      status: newStatus
+    });
+
+    toast(`✅ Malipo yamepokelewa. Salio jipya: ${formatMoney(newBalance)}`, "success");
+
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana.", "error");
+  }
+};
+
+// 1. Kwa Cash (Lipa Salio Lote)
+window.payRemainingBalance = async (orderId, amount) => {
+  const msg = `Habari! Nataka kulipa salio la order yangu ${orderId}. Kiasi ni ${formatMoney(amount)}.`;
+  const waLink = `https://wa.me/255629899783?text=${encodeURIComponent(msg)}`;
+  
+  if (confirm(`Utatakiwa kulipa ${formatMoney(amount)}.\n\nBofya OK kuwasiliana na Admin WhatsApp kuthibitisha malipo yako.`)) {
+    window.open(waLink, "_blank");
+  }
+};
+
+// 2. Kwa Mkopo (Lipa Awamu)
+window.payMkopoInstallment = async (orderId, installmentId, amount) => {
+  const msg = `Habari! Nataka kulipa Awamu ya ${installmentId} ya Mkopo wangu.\nOrder: ${orderId}\nKiasi: ${formatMoney(amount)}.`;
+  const waLink = `https://wa.me/255629899783?text=${encodeURIComponent(msg)}`;
+  
+  if (confirm(`Utatakiwa kulipa Awamu ya ${installmentId}: ${formatMoney(amount)}.\n\nBofya OK kuwasiliana na Admin WhatsApp.`)) {
+    window.open(waLink, "_blank");
+  }
+};
+
+window.approveMkopoInstallment = async (orderId) => {
+  if (!confirm("Thibitisha kuwa mteja amelipa Awamu hii?")) return;
+  
+  try {
+    const snap = await getDoc(doc(db, "orders", orderId));
+    if (!snap.exists()) return;
+    const o = snap.data();
+    
+    const installments = o.installments || [];
+    const nextUnpaidIndex = installments.findIndex(i => i.status === 'unpaid');
+    
+    if (nextUnpaidIndex === -1) {
+      toast("Awamu zote zimelipwa.", "info");
+      return;
+    }
+    
+    // 1. Weka Awamu hii kuwa 'paid'
+    installments[nextUnpaidIndex].status = 'paid';
+    installments[nextUnpaidIndex].paidAt = new Date().toISOString();
+    
+    // 2. Punguza Salio
+    const paidAmount = installments[nextUnpaidIndex].amount;
+    const newBalance = Math.max(0, (o.remainingBalance || 0) - paidAmount);
+    
+    // 3. Kama zote zimelipwa, weka completed
+    const allPaid = installments.every(i => i.status === 'paid');
+    const newStatus = allPaid ? 'completed' : 'arrived_dar';
+    
+    // 4. Sasisha Database
+    await updateDoc(doc(db, "orders", orderId), {
+      installments: installments,
+      remainingBalance: newBalance,
+      status: newStatus
+    });
+    
+    toast(`✅ Awamu ya ${nextUnpaidIndex + 1} imethibitishwa. Salio jipya: ${formatMoney(newBalance)}`, "success");
+    
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana.", "error");
+  }
+};
+
+// ============================================================
+// BALANCE PAYMENT MODAL (Cash Salio / Mkopo Awamu)
+// ============================================================
+
+let _currentBalanceType = null;
+let _currentBalanceAmount = 0;
+
+window.openBalancePaymentModal = (orderId, type, amount) => {
+  _currentBalanceOrder = orderId;
+  _currentBalanceType = type;
+  _currentBalanceAmount = amount;
+  
+  $("balanceDueAmount").textContent = formatMoney(amount);
+  $("balName").value = currentUserData?.fullName || currentUserData?.username || "";
+  $("balPhone").value = currentUserData?.phone || "";
+  $("balError").textContent = "";
+  
+  // Reset tabs to Bank
+  _balCurrentType = "bank";
+  document.querySelectorAll("[data-baltype]").forEach(b => {
+    b.classList.toggle("active", b.dataset.baltype === "bank");
+  });
+  
+  // Populate methods and open modal
+  populateBalMethods();
+  
+  $("balanceModal").classList.add("active");
+  document.body.style.overflow = "hidden";
+};
+
+window.closeBalancePaymentModal = () => {
+  $("balanceModal").classList.remove("active");
+  document.body.style.overflow = "";
+  _currentBalanceOrder = null;
+};
+
+window.submitBalancePayment = async () => {
+  const btn = $("balSubmitBtn");
+  toggleButtonLoading(btn, true, "Inatuma...");
+  
+  const name = $("balName").value.trim();
+  const phone = $("balPhone").value.trim();
+  const methodId = $("balMethodSelect").value;
+  const method = _balMethods.find(m => m.id === methodId);
+  
+  if (!name || !phone) {
+    $("balError").textContent = "Tafadhali jaza jina na namba ya simu.";
+    toggleButtonLoading(btn, false);
+    return;
+  }
+  if (!method) {
+    $("balError").textContent = "Tafadhali chagua njia ya malipo.";
+    toggleButtonLoading(btn, false);
+    return;
+  }
+  
+  try {
+    await updateDoc(doc(db, "orders", _currentBalanceOrder), {
+      status: "pending_balance",
+      balanceRequestedAt: serverTimestamp(),
+      balancePaymentDetails: {
+        payerName: name,
+        payerPhone: phone,
+        methodName: method.name,
+        methodType: method.type,
+        amount: _currentBalanceAmount,
+        type: _currentBalanceType
+      }
+    });
+    
+    toast("✅ Maombi yametumwa. Admin anahakiki malipo yako.", "success", 5000);
+    closeBalancePaymentModal();
+    
+  } catch (err) {
+    console.error(err);
+    $("balError").textContent = "Imeshindikana kutuma maombi. Jaribu tena.";
+  } finally {
+    toggleButtonLoading(btn, false);
+  }
+};
+
+// ============================================================
+// ADMIN — APPROVE / REJECT BALANCE PAYMENTS
+// ============================================================
+window.approveBalance = async (orderId, btnElement) => {
+  if (btnElement) toggleButtonLoading(btnElement, true, "Inathibitisha...");
+  if (!confirm("Thibitisha kuwa malipo haya yamepokelewa?")) {
+    if (btnElement) toggleButtonLoading(btnElement, false);
+    return;
+  }
+  
+  try {
+    const snap = await getDoc(doc(db, "orders", orderId));
+    if (!snap.exists()) return;
+    const o = snap.data();
+    
+    if (o.paymentPlan === "mkopo" && o.installments) {
+      const installments = [...o.installments];
+      const nextUnpaid = installments.findIndex(i => i.status === 'unpaid');
+      
+      if (nextUnpaid !== -1) {
+        installments[nextUnpaid].status = 'paid';
+        installments[nextUnpaid].paidAt = new Date().toISOString();
+      }
+      
+      const allPaid = installments.every(i => i.status === 'paid');
+      const newBalance = Math.max(0, (o.remainingBalance || 0) - o.installmentAmount);
+      
+      if (allPaid) {
+        await updateDoc(doc(db, "orders", orderId), {
+          status: "completed", remainingBalance: 0, installments: installments, completedAt: serverTimestamp()
+        });
+        toast("🎉 Malipo yote yamekamilika!", "success");
+      } else {
+        await updateDoc(doc(db, "orders", orderId), {
+          status: "arrived_dar", remainingBalance: newBalance, installments: installments
+        });
+        toast(`✅ Awamu imethibitishwa. Salio jipya: ${formatMoney(newBalance)}`, "success");
+      }
+    } else {
+      await updateDoc(doc(db, "orders", orderId), {
+        status: "completed", remainingBalance: 0, completedAt: serverTimestamp()
+      });
+      toast("🎉 Malipo yote yamekamilika!", "success");
+    }
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana kuthibitisha.", "error");
+  } finally {
+    if (btnElement) toggleButtonLoading(btnElement, false);
+  }
+};
+
+window.rejectBalance = async (orderId) => {
+  if (!confirm("Kataa malipo haya? Mteja atalazimika kujaribu tena.")) return;
+  try {
+    await updateDoc(doc(db, "orders", orderId), {
+      status: "rejected_balance"
+    });
+    toast("Malipo yamekataliwa. Mteja atajulishwa.", "info");
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana kukataa.", "error");
+  }
+};
+
+// Tabs za Benki / Simu / Lipa kwenye Balance Modal
+document.querySelectorAll("[data-baltype]").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("[data-baltype]").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    _balCurrentType = btn.dataset.baltype;
+    populateBalMethods();
+  });
+});
+
+// Populate Njia za Malipo (Inasoma kutoka _payMethods ya awali)
+function populateBalMethods() {
+  const sel = $("balMethodSelect");
+  if (!sel) return;
+  
+  // Chuja njia kulingana na aina (bank, mobile, lipa)
+  _balMethods = _payMethods.filter(m => m.type === _balCurrentType);
+  
+  sel.innerHTML = "";
+  
+  if (_balMethods.length === 0) {
+    sel.innerHTML = `<option value="">⚠️ Hakuna njia iliyowekwa</option>`;
+    $("balMethodDetails").classList.add("hidden");
+    return;
+  }
+
+  sel.innerHTML = `<option value="">— Chagua Njia —</option>`;
+  _balMethods.forEach(m => {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.name;
+    sel.appendChild(opt);
+  });
+  
+  $("balMethodDetails").classList.add("hidden");
+}
+
+// Tukio la kuchagua njia maalum
+$("balMethodSelect")?.addEventListener("change", (e) => {
+  const id = e.target.value;
+  const m = _balMethods.find(x => x.id === id);
+  if (!m) { $("balMethodDetails").classList.add("hidden"); return; }
+  
+  $("balMethodDetails").classList.remove("hidden");
+  $("balMethodName").textContent = m.name || "";
+  $("balAccountName").textContent = m.accountName ? "👤 " + m.accountName : "";
+  $("balAccountNumber").textContent = m.accountNumber ? "🔢 " + m.accountNumber : "";
+  
+  const lipa = $("balLipaNumber");
+  if (m.lipaNumber) {
+    lipa.textContent = "🔢 Lipa No: " + m.lipaNumber;
+    lipa.classList.remove("hidden");
+  } else {
+    lipa.classList.add("hidden");
+  }
+  
+  $("balInstructions").textContent = m.instructions || autoInstructions(m);
+});
+
+// ============================================================
+// SITE LOGO MANAGEMENT
+// ============================================================
+
+// 1. SIKILIZA MABADILIKO YA LOGO KUTOKA FIRESTORE
+function loadSiteLogo() {
+  onSnapshot(doc(db, "settings", "branding"), (docSnap) => {
+    const hasLogo = docSnap.exists() && docSnap.data().logoUrl;
+    const logoUrl = hasLogo ? docSnap.data().logoUrl : "";
+
+    // ==========================================
+    // 1. NAVBAR & AUTH (Zilizopo)
+    // ==========================================
+    const navImg = $("siteLogoNav");
+    const authImg = $("siteLogoAuth");
+    
+    if (hasLogo) {
+      if (navImg) { navImg.src = logoUrl; navImg.style.display = "block"; }
+      if (authImg) { authImg.src = logoUrl; authImg.style.display = "block"; }
+      
+      // Weka kwenye Splash Screen pia
+      const splashImg = $("welcomeLogoImg");
+      const splashPlaceholder = $("welcomeLogoPlaceholder");
+      if (splashImg && splashPlaceholder) {
+        splashImg.src = logoUrl;
+        splashImg.style.display = "block";
+        splashPlaceholder.style.display = "none";
+      }
+    } else {
+      if (navImg) navImg.style.display = "none";
+      if (authImg) authImg.style.display = "none";
+    }
+
+    // ==========================================
+    // 2. FAVICON (Browser Tab)
+    // ==========================================
+    const favicon32 = document.getElementById("dynamicFavicon32");
+    const faviconShort = document.getElementById("dynamicFaviconShort");
+    
+    if (favicon32) favicon32.href = hasLogo ? logoUrl : "";
+    if (faviconShort) faviconShort.href = hasLogo ? logoUrl : "";
+
+    // ==========================================
+    // 3. ADMIN DASHBOARD PREVIEW
+    // ==========================================
+    const adminLogo = $("adminCurrentLogo");
+    const adminNoLogoText = $("adminNoLogoText");
+    
+    if (adminLogo && adminNoLogoText) {
+      if (hasLogo) {
+        adminLogo.src = logoUrl;
+        adminLogo.style.display = "block";
+        adminNoLogoText.style.display = "none";
+      } else {
+        adminLogo.style.display = "none";
+        adminNoLogoText.style.display = "block";
+      }
+    }
+  });
+}
+loadSiteLogo(); // Iite mara moja
+
+// 2. PREVIEW YA PICHA KABLA YA KUPakia
+$("logoFileInput")?.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    $("logoPreviewImg").src = ev.target.result;
+    $("logoPreviewWrap").style.display = "block";
+  };
+  reader.readAsDataURL(file);
+});
+
+// 3. KUPakia LOGO KWENDA FIRESTORE
+window.uploadLogo = async (btn) => {
+  const fileInput = $("logoFileInput");
+  const file = fileInput.files[0];
+  
+  if (!file) {
+    toast("Tafadhali chagua picha kwanza.", "warning");
+    return;
+  }
+  
+  if (file.size > 500 * 1024) { // Kikomo cha 500KB
+    toast("Picha ni kubwa mno. Tumia picha chini ya 500KB.", "warning");
+    return;
+  }
+  
+  toggleButtonLoading(btn, true, "Inapakia...");
+  
+  const reader = new FileReader();
+  reader.onload = async (ev) => {
+    const base64String = ev.target.result;
+    
+    try {
+      // Hifadhi kama base64 kwenye settings/branding
+      await setDoc(doc(db, "settings", "branding"), { logoUrl: base64String }, { merge: true });
+      toast("✅ Logo imepakiwa kikamilifu!", "success");
+      $("logoFileInput").value = "";
+      $("logoPreviewWrap").style.display = "none";
+    } catch (err) {
+      console.error(err);
+      toast("Imeshindikana kupakia logo.", "error");
+    } finally {
+      toggleButtonLoading(btn, false);
+    }
+  };
+  reader.readAsDataURL(file);
+};
+
+// 4. KUONDOA LOGO
+window.removeLogo = async () => {
+  if (!confirm("Ondoa logo hii kwenye tovuti?")) return;
+  
+  try {
+    await setDoc(doc(db, "settings", "branding"), { logoUrl: "" }, { merge: true });
+    toast("Logo imeondolewa.", "info");
+    $("logoFileInput").value = "";
+    $("logoPreviewWrap").style.display = "none";
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana kuondoa logo.", "error");
+  }
+};
+
+window.addEventListener('load', () => {
+  console.log("Ukurasa umepakia. Splash screen inaanza...");
+  
+  setTimeout(() => {
+    const splash = document.getElementById("welcomeSplash");
+    if (splash) {
+      console.log("Splash screen inafichwa sasa.");
+      splash.classList.add("hide");
+      setTimeout(() => splash.remove(), 800);
+    } else {
+      console.error("Kosa: Element ya welcomeSplash haipo!");
+    }
+  }, 2500); // Sekunde 2.5
+});
+
+// Kubadilisha Label ya Media Type
+function updateEpMediaField() {
+  const type = document.querySelector('input[name="epMediaType"]:checked')?.value || "image";
+  const label = $("epMediaUrlLabel");
+  const input = $("epProductMediaUrl");
+
+  if (type === "image") {
+    label.textContent = "Main Image URL";
+    input.placeholder = "https://example.com/image.jpg";
+  } else if (type === "video") {
+    label.textContent = "Video URL";
+    input.placeholder = "https://example.com/video.mp4";
+  } else {
+    label.textContent = "YouTube URL";
+    input.placeholder = "https://youtube.com/watch?v=...";
+  }
+}
+
+// Kuonyesha Rangi (Preview)
+function updateEpColourPreview() {
+  const box = $("epColourPreview");
+  if (!box) return;
+  const colours = ($("epProductColours").value || "").split(",").map(c => c.trim()).filter(Boolean);
+  box.innerHTML = "";
+  colours.forEach(c => {
+    const chip = document.createElement("span");
+    chip.className = "colour-chip";
+    chip.innerHTML = `<span class="dot" style="background:${colourToCss(c)}"></span>${c}`;
+    box.appendChild(chip);
+  });
+}
+
+// Kuchagua Media Type
+document.querySelectorAll('input[name="epMediaType"]').forEach(r => {
+  r.addEventListener("change", updateEpMediaField);
+});
+
+// Toggle Shipping Amount
+document.querySelectorAll('input[name="epShippingType"]').forEach(r => {
+  r.addEventListener("change", () => {
+    const isPaid = document.querySelector('input[name="epShippingType"]:checked').value === "paid";
+    $("epShippingAmountWrap").classList.toggle("hidden", !isPaid);
+    if (!isPaid) $("epShippingAmount").value = "";
+  });
+});
+
+// Live updates kwa ajili ya Description na Colours
+$("epProductDesc")?.addEventListener("input", (e) => {
+  $("epProductDescPreview").innerHTML = formatDescription(e.target.value);
+});
+
+$("epProductColours")?.addEventListener("input", updateEpColourPreview);
+
+// Colour Quick Add
+$("epColourQuickAddBtn")?.addEventListener("click", () => {
+  const val = $("epColourQuickAdd").value.trim();
+  if (!val) return;
+  const cur = ($("epProductColours").value || "").split(",").map(s => s.trim()).filter(Boolean);
+  if (!cur.includes(val)) cur.push(val);
+  $("epProductColours").value = cur.join(", ");
+  $("epColourQuickAdd").value = "";
+  updateEpColourPreview();
+});
+
+// ============================================================
+// AI DATA EXPORT (Admin Only)
+// ============================================================
+window.exportDataForAI = async (collectionName) => {
+  // 1. Hakikisha ni Admin tu
+  if (currentRole !== "admin" && currentRole !== "superadmin") {
+    toast("Kosa: Ni Admin tu anayeweza kufanya hivi.", "error");
+    return;
+  }
+
+  try {
+    toast(`Inachukua data ya ${collectionName}...`, "info");
+    
+    // 2. Chukua data kutoka Firestore
+    const snap = await getDocs(collection(db, collectionName));
+    const data = [];
+    snap.forEach(doc => data.push({ id: doc.id, ...doc.data() }));
+
+    if (data.length === 0) {
+      toast("Hakuna data kwenye collection hii.", "warning");
+      return;
+    }
+
+    // 3. Badilisha kuwa JSON
+    const jsonString = JSON.stringify(data, null, 2);
+
+    // 4. Fungua Modal au Download
+    const modal = document.createElement("div");
+    modal.className = "modal active";
+    modal.innerHTML = `
+      <div class="modal-content" style="max-width: 800px; width: 95%;">
+        <span class="close-modal" onclick="this.closest('.modal').remove()">&times;</span>
+        <h2 class="pay-title">🤖 AI Data Export: ${collectionName.toUpperCase()}</h2>
+        <p class="pay-sub">Copy maandishi yote hapa chini na uyapekunde kwa Gemini au AI nyingine.</p>
+        
+        <textarea readonly style="width: 100%; height: 400px; font-family: monospace; font-size: 12px; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc;">${jsonString}</textarea>
+        
+        <div class="form-actions" style="margin-top: 10px;">
+          <button class="btn-primary" onclick="navigator.clipboard.writeText(this.previousElementSibling.value).then(() => toast('✅ Data imecopy!', 'success'))">
+            📋 Copy Data
+          </button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+  } catch (err) {
+    console.error(err);
+    toast("Imeshindikana kuchukua data.", "error");
+  }
+};
