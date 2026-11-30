@@ -4074,3 +4074,252 @@ button,
 .product-stats-row span:nth-child(3) { 
   background: #dcfce7; color: #15803d; border-color: #bbf7d0; 
 } /* Orders (Kijani) */
+
+/* ============================================================
+   DASHBOARD LAYOUT (User & Admin Sidebar) - ADAPTIVE
+   ============================================================ */
+
+/* 1. SIDEBAR (Inajipanga kwa upana wa skrini) */
+.ud-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100vh;
+  width: 280px; /* Ukubwa wa kawaida kwenye kompyuta */
+  background: #0f172a;
+  color: #fff;
+  z-index: 60;
+  transform: translateX(-100%);
+  transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 4px 0 20px rgba(0, 0, 0, 0.3);
+}
+
+/* Kwenye simu, upana unajipanga vizuri */
+@media (max-width: 480px) {
+  .ud-sidebar {
+    width: 85%; /* Inachukua asilimia 85 ya skrini */
+    max-width: 320px;
+  }
+}
+
+/* Kwenye TV Kubwa, upana unaongezeka kidogo */
+@media (min-width: 1920px) {
+  .ud-sidebar {
+    width: 320px;
+  }
+}
+
+/* Pale inapofunguliwa (Mobile) */
+.ud-sidebar.open {
+  transform: translateX(0);
+}
+
+/* 2. HEADER YA SIDEBAR (Picha, Jina, Kitufe cha Kufunga) */
+.ud-side-head {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 2vw, 15px);
+  padding: clamp(15px, 3vw, 25px) clamp(10px, 2vw, 20px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  position: relative;
+}
+
+.ud-side-name {
+  font-weight: 700;
+  font-size: clamp(1rem, 1.5vw, 1.15rem);
+  color: #fff;
+  margin: 0;
+}
+
+.ud-side-role {
+  font-size: clamp(0.7rem, 1.2vw, 0.85rem);
+  color: #94a3b8;
+  margin: 2px 0 0;
+}
+
+.ud-close {
+  position: absolute;
+  top: clamp(8px, 2vw, 15px);
+  right: clamp(8px, 2vw, 15px);
+  color: #94a3b8;
+  font-size: clamp(1.4rem, 2vw, 1.8rem);
+  line-height: 1;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+.ud-close:hover {
+  color: #fff;
+}
+
+/* 3. NAVIGATION LINKS (Vitufe vya ndani) */
+.ud-nav {
+  flex: 1;
+  padding: clamp(10px, 2vw, 20px) clamp(8px, 1.5vw, 12px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 1vw, 8px);
+  overflow-y: auto; /* Inaruhusu kuscroll kama kuna vitufe vingi */
+}
+
+.ud-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: clamp(10px, 1.5vw, 15px);
+  padding: clamp(10px, 2vw, 14px) clamp(12px, 2vw, 18px);
+  background: transparent;
+  color: #cbd5e1;
+  border: none;
+  border-radius: 10px;
+  font-size: clamp(0.85rem, 1.3vw, 1rem);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  position: relative;
+  width: 100%;
+}
+
+.ud-nav-btn:hover {
+  background: rgba(56, 189, 248, 0.1);
+  color: #fff;
+}
+
+.ud-nav-btn.active {
+  background: #38bdf8;
+  color: #0f172a;
+  font-weight: 700;
+  box-shadow: 0 4px 15px rgba(56, 189, 248, 0.3);
+}
+
+.ud-ic {
+  font-size: clamp(1.1rem, 1.5vw, 1.3rem);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ud-sub {
+  display: block;
+  font-size: clamp(0.65rem, 1vw, 0.75rem);
+  color: #94a3b8;
+  margin-left: auto;
+  font-weight: 500;
+}
+
+.ud-nav-btn.active .ud-sub {
+  color: #0f172a;
+  opacity: 0.8;
+}
+
+.ud-badge {
+  margin-left: auto;
+  background: #f59e0b;
+  color: #0f172a;
+  font-size: clamp(0.65rem, 1vw, 0.75rem);
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 20px;
+  min-width: 22px;
+  text-align: center;
+}
+
+.ud-nav-btn.active .ud-badge {
+  background: #0f172a;
+  color: #38bdf8;
+}
+
+/* 4. SIDEBAR FOOTER (Back to Site, Logout) */
+.ud-side-foot {
+  padding: clamp(10px, 2vw, 20px);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1vw, 10px);
+}
+
+.ud-side-foot button {
+  width: 100%;
+  padding: clamp(8px, 1.5vw, 12px);
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: clamp(0.8rem, 1.2vw, 0.95rem);
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.ud-go-site {
+  background: #1e293b;
+  color: #cbd5e1;
+}
+
+.ud-go-site:hover {
+  background: #334155;
+  color: #fff;
+}
+
+.ud-logout {
+  background: #ef4444;
+  color: #fff;
+}
+
+.ud-logout:hover {
+  background: #dc2626;
+}
+
+/* 5. CONTENT AREA (Pale data zinapoonekana) */
+.ud-content {
+  padding: clamp(15px, 3vw, 30px);
+  padding-bottom: 50px;
+  max-width: 1200px;
+  margin: 0 auto;
+  min-height: 100vh;
+}
+
+/* Kwenye TV Kubwa, content inakuwa pana zaidi */
+@media (min-width: 1920px) {
+  .ud-content {
+    max-width: 1600px;
+  }
+}
+
+/* 6. KUONDOA SIDEBAR KWENYE DESKTOP (Badala yake inabaki wazi) */
+@media (min-width: 900px) {
+  .ud-sidebar {
+    transform: translateX(0);
+    box-shadow: none;
+    border-right: 1px solid #e2e8f0;
+  }
+  
+  .ud-sidebar .ud-close {
+    display: none; /* Ficha kitufe cha kufunga kwenye desktop */
+  }
+  
+  .ud-content {
+    margin-left: 280px; /* Acha nafasi ya sidebar */
+    max-width: calc(100% - 280px);
+  }
+  
+  /* Hamburger inafichwa kwenye desktop */
+  .ud-hamburger {
+    display: none;
+  }
+  
+  /* Backdrop inafichwa */
+  .ud-backdrop {
+    display: none;
+  }
+}
+
+/* Kwenye TV Kubwa, content inajipanga upya */
+@media (min-width: 1920px) {
+  .ud-content {
+    margin-left: 320px;
+    max-width: calc(100% - 320px);
+  }
+}
