@@ -5801,66 +5801,69 @@ function wireProductSearch() {
     runProductSearch("");
   });
   
-  // ---------- core ----------
-  async function runProductSearch(raw) {
-    const q = String(raw || "").trim();
-    _searchState.query = q;
-    
-    clearBtn.classList.toggle("hidden", !q);
-    
-    // Empty query → back to normal grid
-    if (!q) {
-      resultsWrap.classList.add("hidden");
-      normalView.classList.remove("hidden");
-      meta.textContent = "";
-      resultsBox.innerHTML = "";
-      loadingMsg.classList.add("hidden");
-      emptyMsg.classList.add("hidden");
-      return;
-    }
-    
-    // Show search view
-    normalView.classList.add("hidden");
-    resultsWrap.classList.remove("hidden");
-    resultsBox.innerHTML = "";
-    emptyMsg.classList.add("hidden");
-    loadingMsg.classList.remove("hidden");
-    meta.innerHTML = `Searching for “${escapeHtml(q)}”…`;
-    
-    // Token guard so a stale (slow) request can't overwrite a newer one
-    const token = ++_searchState.reqToken;
-    
-    try {
-      const results = await searchProductsInFirestore(q);
-      
-      if (token !== _searchState.reqToken) return; // outdated
-      
-      loadingMsg.classList.add("hidden");
-      
-      if (results.length === 0) {
-        emptyMsg.classList.remove("hidden");
-        meta.innerHTML = `No matches for “${escapeHtml(q)}”`;
-        return;
-      }
-      
-      results.forEach(p => {
-        resultsBox.appendChild(buildSearchResultCard(p, q));
-      });
-      
-      meta.innerHTML = `Found <strong>${results.length}</strong> product${results.length === 1 ? "" : "s"} for “${escapeHtml(q)}”`;
-      resultsBox.className = currentView === "list" ? "product-list" : "product-grid";
-    } catch (err) {
-      console.error("Search failed:", err);
-      if (token !== _searchState.reqToken) return;
-      loadingMsg.classList.add("hidden");
-      emptyMsg.classList.remove("hidden");
-      meta.textContent = "Search failed. Please try again.";
-    }
-  }
-  
-  window.runProductSearch = runProductSearch;
-}
+  // ============================================================
+// PRODUCT SEARCH — Bulletproof version
+// ============================================================
+function runProductSearch(queryText) {
+  const container = $("productContainer");
+  if (!container) return;
 
+  const q = String(queryText || "").trim().toLowerCase();
+
+  // Futa kadi zote zilizopo
+  container.innerHTML = "";
+
+  // Kama query ni tupu, rudisha bidhaa zote
+  if (!q) {
+    if (typeof _allPublicProducts !== "undefined" && _allPublicProducts.length > 0) {
+      _allPublicProducts.forEach(p => {
+        try { renderProduct(p); } catch (e) { console.error("Render error:", e); }
+      });
+    }
+    return;
+  }
+
+  // Chuja bidhaa kwa usalama
+  const matched = (_allPublicProducts || []).filter(p => {
+    try {
+      // Tengeneza maandishi ya kutafuta kwa usalama (kuzuia crash kama kuna null)
+      const haystack = [
+        p.name || "",
+        p.brand || "",
+        p.model || "",
+        p.category || "",
+        p.type || "",
+        p.description || "",
+        p.price || "",
+        p.cc ? String(p.cc) : "",
+        p.year ? String(p.year) : "",
+        p.colour ? String(p.colour) : "",
+        Array.isArray(p.colours) ? p.colours.join(" ") : "",
+        Array.isArray(p.gallery) ? p.gallery.join(" ") : ""
+      ].join(" ").toLowerCase();
+
+      return haystack.includes(q);
+    } catch (e) {
+      console.error("Filter error for product:", p, e);
+      return false; // Kama kuna kosa, usiiruhusu bidhaa hii
+    }
+  });
+
+  // Onyesha matokeo
+  if (matched.length === 0) {
+    container.innerHTML = `
+      <div class="product-search-empty" style="grid-column:1/-1;text-align:center;padding:40px;color:#64748b">
+        <span style="font-size:2.5rem;display:block;margin-bottom:10px">🔍</span>
+        <p style="margin:0;font-size:1rem;color:#0f172a;font-weight:600;">Hakuna bidhaa inayofanana na "${escapeHtml(queryText)}"</p>
+        <p style="margin:8px 0 0;font-size:0.85rem;">Jaribu kutafuta kwa: <strong>Yamaha</strong>, <strong>Scooter</strong>, <strong>Red</strong>, au <strong>125cc</strong></p>
+      </div>`;
+  } else {
+    matched.forEach(p => {
+      try { renderProduct(p); } catch (e) { console.error("Render error:", p.name, e); }
+    });
+  }
+}
+  
 // ============================================================
 // FIRESTORE SEARCH
 // Pulls all active products once per search, then filters
