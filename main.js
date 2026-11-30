@@ -5722,269 +5722,10 @@ function renderGalleryPreview() {
   });
 }
 
-// ============================================================
-// WIRE COLOUR / GALLERY INPUTS
-// ============================================================
 
-
-
-(function wireProductExtras() {
-  const cIn = $("productColours");
-  if (cIn) cIn.addEventListener("input", renderColourPreview);
-
-  const gIn = $("productGallery");
-  if (gIn) gIn.addEventListener("input", renderGalleryPreview);
-
-  const addBtn = $("colourQuickAddBtn");
-  const addInput = $("colourQuickAdd");
-  if (addBtn && addInput) {
-    addBtn.addEventListener("click", () => {
-      const val = addInput.value.trim();
-      if (!val) return;
-      const cur = ($("productColours").value || "").split(",").map(s => s.trim()).filter(Boolean);
-      if (!cur.includes(val)) cur.push(val);
-      $("productColours").value = cur.join(", ");
-      addInput.value = "";
-      renderColourPreview();
-    });
-    addInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        addBtn.click();
-      }
-    });
-  }
-})();
-
-// ============================================================
-// PRODUCT SEARCH — queries Firestore directly
-// ============================================================
-
-
-function wireProductSearch() {
-  const input = document.getElementById("productSearchInput");
-  const clearBtn = document.getElementById("productSearchClear");
-  const meta = document.getElementById("productSearchMeta");
-  const resultsWrap = document.getElementById("searchResultsWrap");
-  const resultsBox = document.getElementById("searchResults");
-  const emptyMsg = document.getElementById("searchEmpty");
-  const loadingMsg = document.getElementById("searchLoading");
-  const normalView = document.getElementById("normalProductsView");
   
-  if (!input || !resultsWrap) return;
-  if (input._wired) return; // guard against double-wiring
-  input._wired = true;
-  
-  // ---------- input (debounced) ----------
-  input.addEventListener("input", () => {
-    clearTimeout(_searchState.debounceId);
-    _searchState.debounceId = setTimeout(() => runProductSearch(input.value), 300);
-  });
-  
-  // ---------- Enter = run immediately ----------
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      clearTimeout(_searchState.debounceId);
-      runProductSearch(input.value);
-    }
-    if (e.key === "Escape") {
-      input.value = "";
-      runProductSearch("");
-    }
-  });
-  
-  // ---------- clear ----------
-  clearBtn?.addEventListener("click", () => {
-    input.value = "";
-    input.focus();
-    runProductSearch("");
-  });
-  
-  // ============================================================
-// PRODUCT SEARCH — Bulletproof version
-// ============================================================
-function runProductSearch(queryText) {
-  const container = $("productContainer");
-  if (!container) return;
 
-  const q = String(queryText || "").trim().toLowerCase();
-
-  // Futa kadi zote zilizopo
-  container.innerHTML = "";
-
-  // Kama query ni tupu, rudisha bidhaa zote
-  if (!q) {
-    if (typeof _allPublicProducts !== "undefined" && _allPublicProducts.length > 0) {
-      _allPublicProducts.forEach(p => {
-        try { renderProduct(p); } catch (e) { console.error("Render error:", e); }
-      });
-    }
-    return;
-  }
-
-  // Chuja bidhaa kwa usalama
-  const matched = (_allPublicProducts || []).filter(p => {
-    try {
-      // Tengeneza maandishi ya kutafuta kwa usalama (kuzuia crash kama kuna null)
-      const haystack = [
-        p.name || "",
-        p.brand || "",
-        p.model || "",
-        p.category || "",
-        p.type || "",
-        p.description || "",
-        p.price || "",
-        p.cc ? String(p.cc) : "",
-        p.year ? String(p.year) : "",
-        p.colour ? String(p.colour) : "",
-        Array.isArray(p.colours) ? p.colours.join(" ") : "",
-        Array.isArray(p.gallery) ? p.gallery.join(" ") : ""
-      ].join(" ").toLowerCase();
-
-      return haystack.includes(q);
-    } catch (e) {
-      console.error("Filter error for product:", p, e);
-      return false; // Kama kuna kosa, usiiruhusu bidhaa hii
-    }
-  });
-
-  // Onyesha matokeo
-  if (matched.length === 0) {
-    container.innerHTML = `
-      <div class="product-search-empty" style="grid-column:1/-1;text-align:center;padding:40px;color:#64748b">
-        <span style="font-size:2.5rem;display:block;margin-bottom:10px">🔍</span>
-        <p style="margin:0;font-size:1rem;color:#0f172a;font-weight:600;">Hakuna bidhaa inayofanana na "${escapeHtml(queryText)}"</p>
-        <p style="margin:8px 0 0;font-size:0.85rem;">Jaribu kutafuta kwa: <strong>Yamaha</strong>, <strong>Scooter</strong>, <strong>Red</strong>, au <strong>125cc</strong></p>
-      </div>`;
-  } else {
-    matched.forEach(p => {
-      try { renderProduct(p); } catch (e) { console.error("Render error:", p.name, e); }
-    });
-  }
-}
   
-// ============================================================
-// FIRESTORE SEARCH
-// Pulls all active products once per search, then filters
-// client-side across name / brand / description / colours / price.
-// (Firestore has no built-in full-text search, so this is the
-// correct approach without adding Algolia/Elastic.)
-// ============================================================
-async function searchProductsInFirestore(queryText) {
-  const q = queryText.toLowerCase().trim();
-  if (!q) return [];
-  
-  // Read all active products from Firestore (fresh each search)
-  const snap = await getDocs(
-    query(collection(db, "products"), where("active", "==", true))
-  );
-  
-  const products = [];
-  snap.forEach(d => products.push({ id: d.id, ...d.data() }));
-  
-  const tokens = q.split(/\s+/).filter(Boolean);
-  
-  const scored = [];
-  
-  products.forEach(p => {
-    // Build searchable haystack — name, brand, description, colours, price
-    const parts = [
-      p.name,
-      p.brand, // ← supports a `brand` field if you add one
-      p.description,
-      p.price,
-      p.shippingFee,
-      p.mediaType,
-      ...(Array.isArray(p.colours) ? p.colours : []),
-      ...(Array.isArray(p.tags) ? p.tags : [])
-    ].filter(Boolean);
-    
-    const haystack = parts.join(" ").toLowerCase();
-    
-    // AND across tokens: every token must be present
-    const allMatch = tokens.every(t => haystack.includes(t));
-    if (!allMatch) return;
-    
-    // ---- Relevance score ----
-    let score = 0;
-    const name = (p.name || "").toLowerCase();
-    const brand = (p.brand || "").toLowerCase();
-    
-    tokens.forEach(t => {
-      if (name === t) score += 120;
-      if (brand === t) score += 110;
-      if (name.startsWith(t)) score += 70;
-      if (brand.startsWith(t)) score += 60;
-      if (name.includes(t)) score += 40;
-      if (brand.includes(t)) score += 35;
-      if ((p.description || "").toLowerCase().includes(t)) score += 8;
-      if ((p.price || "").toLowerCase().includes(t)) score += 4;
-    });
-    
-    scored.push({ p, score });
-  });
-  
-  return scored
-    .sort((a, b) => b.score - a.score)
-    .map(s => s.p);
-}
-
-// ============================================================
-// BUILD A SEARCH RESULT CARD (mirrors the normal product card)
-// ============================================================
-function buildSearchResultCard(product, query) {
-  const card = document.createElement("div");
-  card.className = "product-card";
-  card.dataset.productId = product.id;
-  
-  const type = product.mediaType || (product.video ? "video" : product.youtube ? "youtube" : "image");
-  const url = product.mediaUrl || product.image || product.video || product.youtube || "";
-  
-  let mediaHtml = "";
-  if (type === "youtube") {
-    const ytId = extractYoutubeId(url);
-    mediaHtml = ytId ?
-      `<iframe class="product-yt" src="https://www.youtube.com/embed/${ytId}" frameborder="0" allowfullscreen></iframe>` :
-      `<img src="" alt="${escapeHtml(product.name || "")}">`;
-  } else if (type === "video") {
-    mediaHtml = `<video src="${url}" muted loop playsinline></video>`;
-  } else {
-    mediaHtml = `<img src="${url}" alt="${escapeHtml(product.name || "")}" loading="lazy">`;
-  }
-  
-  const coloursList = (product.colours || []).map(c => String(c).trim()).filter(Boolean);
-  const shipLabel = product.shippingType === "free" ?
-    "🆓 Free Shipping" :
-    product.shippingFee ? `🚚 Shipping: ${product.shippingFee}` : "";
-  
-  card.innerHTML = `
-    <div class="product-media">
-      ${mediaHtml}
-      ${coloursList.length > 1 ? `<span class="product-badge">${coloursList.length} colours</span>` : ""}
-    </div>
-    <div class="product-info">
-      <h3>${highlightMatches(escapeHtml(product.name || ""), query)}</h3>
-      <p class="price">${highlightMatches(escapeHtml(product.price || ""), query)}</p>
-      ${shipLabel ? `<p class="ship-tag">${shipLabel}</p>` : ""}
-      ${coloursList.length ? `
-        <div class="colour-strip">
-          ${coloursList.map(c => `
-            <button type="button" class="colour-dot"
-                    data-colour="${escapeHtml(c)}"
-                    title="${escapeHtml(c)}"
-                    style="background:${colourToCss(c)}"></button>
-          `).join("")}
-        </div>` : ""}
-
-      <div class="product-desc-wrap" data-desc-id="${product.id}">
-        <div class="product-desc formatted">
-          ${highlightMatches(formatDescription(product.description || ""), query)}
-        </div>
-      </div>
-
-      <button type="button" class="btn-more-details"
-              onclick="toggleProductDetails('${product.id}', this)">
         <span class="label">More Details</span>
         <span class="arrow">▾</span>
       </button>
@@ -6033,26 +5774,198 @@ document.addEventListener("DOMContentLoaded", wireProductSearch);
 // ============================================================
 // ADMIN PRODUCT SEARCH — wiring + rendering
 // ============================================================
-function wireAdminProductSearch() {
-  const input = document.getElementById("adminProductSearch");
-  const clearBtn = document.getElementById("adminProductSearchClear");
-  if (!input || input._wired) return;
+// ============================================================
+// PRODUCT SEARCH — Firestore Direct
+// ============================================================
+
+function wireProductSearch() {
+  const input = document.getElementById("productSearchInput");
+  const clearBtn = document.getElementById("productSearchClear");
+  const meta = document.getElementById("productSearchMeta");
+  const container = document.getElementById("productContainer");
+  
+  if (!input || !container) return;
+  if (input._wired) return;
   input._wired = true;
   
-  input.addEventListener("input", () => renderAdminProductList());
+  // Input (Debounced)
+  input.addEventListener("input", () => {
+    clearTimeout(_searchState.debounceId);
+    _searchState.debounceId = setTimeout(() => runProductSearch(input.value), 300);
+  });
+  
+  // Enter = Run immediately
   input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      clearTimeout(_searchState.debounceId);
+      runProductSearch(input.value);
+    }
     if (e.key === "Escape") {
       input.value = "";
-      renderAdminProductList();
+      runProductSearch("");
     }
   });
   
+  // Clear button
   clearBtn?.addEventListener("click", () => {
     input.value = "";
     input.focus();
-    renderAdminProductList();
+    runProductSearch("");
+  });
+  
+  // ============================================================
+  // CORE SEARCH FUNCTION
+  // ============================================================
+  async function runProductSearch(raw) {
+    const q = String(raw || "").trim();
+    _searchState.query = q;
+    
+    if (clearBtn) clearBtn.classList.toggle("hidden", !q);
+    
+    // 1. Empty query → Show all normal products
+    if (!q) {
+      if (meta) meta.textContent = "";
+      if (container) {
+        container.innerHTML = "";
+        (_allPublicProducts || []).forEach(p => {
+          try { renderProduct(p); } catch (e) { console.error("Render error:", e); }
+        });
+      }
+      return;
+    }
+    
+    // 2. Show searching state
+    if (meta) meta.innerHTML = `Inatafuta “${escapeHtml(q)}”…`;
+    if (container) container.innerHTML = `<div style="width:100%;text-align:center;padding:30px;color:#64748b;">Inatafuta...</div>`;
+    
+    // Token guard (kuzuia matokeo ya zamani kufuta mapya)
+    const token = ++_searchState.reqToken;
+    
+    try {
+      // 3. Tafuta kutoka Firestore (au kwenye _allPublicProducts kwa kasi)
+      const results = searchProductsLocally(q);
+      
+      if (token !== _searchState.reqToken) return; // Outdated
+      
+      if (container) container.innerHTML = "";
+      
+      // 4. Hakuna matokeo
+      if (results.length === 0) {
+        if (meta) meta.innerHTML = `Hakuna matokeo ya “${escapeHtml(q)}”`;
+        if (container) {
+          container.innerHTML = `
+            <div style="width:100%;text-align:center;padding:40px 20px;color:#64748b;grid-column:1/-1;">
+              <div style="font-size:3rem;margin-bottom:10px;">🔍</div>
+              <h3 style="color:#0f172a;margin-bottom:8px;">Hakuna Bidhaa Iliyopatikana</h3>
+              <p>Hakuna matokeo ya utafutaji kwa: <strong>"${escapeHtml(q)}"</strong></p>
+              <p style="font-size:0.85rem;margin-top:10px;">Jaribu maneno mengine kama: <strong>Yamaha</strong>, <strong>Scooter</strong>, au <strong>Red</strong>.</p>
+            </div>`;
+        }
+        return;
+      }
+      
+      // 5. Onyesha matokeo
+      if (meta) meta.innerHTML = `Imepatikana <strong>${results.length}</strong> bidhaa kwa “${escapeHtml(q)}”`;
+      
+      results.forEach(p => {
+        try { renderProduct(p); } catch (e) { console.error("Render error for", p.name, e); }
+      });
+      
+    } catch (err) {
+      console.error("Search failed:", err);
+      if (token !== _searchState.reqToken) return;
+      if (meta) meta.textContent = "Utafutaji umeshindikana. Jaribu tena.";
+      if (container) container.innerHTML = `<div style="width:100%;text-align:center;padding:30px;color:#ef4444;">Hitilafu imetokea. Tafadhali jaribu tena.</div>`;
+    }
+  }
+  
+  window.runProductSearch = runProductSearch;
+}
+
+// ============================================================
+// LOCAL SEARCH (Inatafuta ndani ya _allPublicProducts)
+// ============================================================
+function searchProductsLocally(queryText) {
+  const q = String(queryText || "").toLowerCase().trim();
+  if (!q) return [];
+  
+  const tokens = q.split(/\s+/).filter(Boolean);
+  const allProducts = window._allPublicProducts || _allPublicProducts || [];
+  
+  const scored = [];
+  
+  allProducts.forEach(p => {
+    try {
+      // Jenga haystack kwa usalama
+      const parts = [
+        p.name,
+        p.brand,
+        p.model,
+        p.category,
+        p.type,
+        p.description,
+        p.price,
+        p.cc ? String(p.cc) : "",
+        p.year ? String(p.year) : "",
+        Array.isArray(p.colours) ? p.colours.join(" ") : "",
+        Array.isArray(p.tags) ? p.tags.join(" ") : ""
+      ].filter(Boolean);
+      
+      const haystack = parts.join(" ").toLowerCase();
+      
+      // AND across tokens
+      const allMatch = tokens.every(t => haystack.includes(t));
+      if (!allMatch) return;
+      
+      // Relevance score
+      let score = 0;
+      const name = (p.name || "").toLowerCase();
+      const brand = (p.brand || "").toLowerCase();
+      
+      tokens.forEach(t => {
+        if (name === t) score += 120;
+        if (brand === t) score += 110;
+        if (name.startsWith(t)) score += 70;
+        if (brand.startsWith(t)) score += 60;
+        if (name.includes(t)) score += 40;
+        if (brand.includes(t)) score += 35;
+        if ((p.description || "").toLowerCase().includes(t)) score += 8;
+        if ((p.price || "").toLowerCase().includes(t)) score += 4;
+      });
+      
+      scored.push({ p, score });
+    } catch (e) {
+      console.error("Scoring error:", p, e);
+    }
+  });
+  
+  return scored.sort((a, b) => b.score - a.score).map(s => s.p);
+}
+
+// ============================================================
+// HIGHLIGHT MATCHED TOKENS
+// ============================================================
+function highlightMatches(html, query) {
+  if (!query) return html;
+  const tokens = String(query).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return html;
+  
+  const pattern = tokens
+    .map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .sort((a, b) => b.length - a.length)
+    .join("|");
+  
+  if (!pattern) return html;
+  
+  return html.replace(/(<[^>]+>)|([^<]+)/g, (match, tag, text) => {
+    if (tag) return tag;
+    return text.replace(new RegExp(`(${pattern})`, "gi"), '<span class="search-hit">$1</span>');
   });
 }
+
+// Wire it up
+document.addEventListener("DOMContentLoaded", wireProductSearch); 
 
 function renderAdminProductList() {
   const list = $("adminProductList");
