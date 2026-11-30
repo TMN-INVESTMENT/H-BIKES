@@ -5722,58 +5722,40 @@ function renderGalleryPreview() {
   });
 }
 
+// ============================================================
+// WIRE COLOUR / GALLERY INPUTS
+// ============================================================
 
-  
 
-  
-        <span class="label">More Details</span>
-        <span class="arrow">▾</span>
-      </button>
 
-      <div class="product-actions">
-        <button class="btn-add-cart"  onclick='openProductModalById("${product.id}", "cart")'>🛒 Add to Cart</button>
-        <button class="btn-place-order" onclick='openProductModalById("${product.id}", "order")'>⚡ Place Order</button>
-      </div>
-    </div>
-  `;
-  
-  card.querySelectorAll(".colour-dot").forEach(dot => {
-    dot.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openProductModalById(product.id, "cart", dot.dataset.colour);
+(function wireProductExtras() {
+  const cIn = $("productColours");
+  if (cIn) cIn.addEventListener("input", renderColourPreview);
+
+  const gIn = $("productGallery");
+  if (gIn) gIn.addEventListener("input", renderGalleryPreview);
+
+  const addBtn = $("colourQuickAddBtn");
+  const addInput = $("colourQuickAdd");
+  if (addBtn && addInput) {
+    addBtn.addEventListener("click", () => {
+      const val = addInput.value.trim();
+      if (!val) return;
+      const cur = ($("productColours").value || "").split(",").map(s => s.trim()).filter(Boolean);
+      if (!cur.includes(val)) cur.push(val);
+      $("productColours").value = cur.join(", ");
+      addInput.value = "";
+      renderColourPreview();
     });
-  });
-  
-  return card;
-}
+    addInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addBtn.click();
+      }
+    });
+  }
+})();
 
-// ============================================================
-// HIGHLIGHT MATCHED TOKENS — safe inside HTML
-// ============================================================
-function highlightMatches(html, query) {
-  if (!query) return html;
-  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!tokens.length) return html;
-  
-  const pattern = tokens
-    .map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-    .sort((a, b) => b.length - a.length)
-    .join("|");
-  
-  if (!pattern) return html;
-  
-  return html.replace(/(<[^>]+>)|([^<]+)/g, (match, tag, text) => {
-    if (tag) return tag;
-    return text.replace(new RegExp(`(${pattern})`, "gi"), '<span class="search-hit">$1</span>');
-  });
-}
-
-// Wire it up
-document.addEventListener("DOMContentLoaded", wireProductSearch);
-
-// ============================================================
-// ADMIN PRODUCT SEARCH — wiring + rendering
-// ============================================================
 // ============================================================
 // PRODUCT SEARCH — Firestore Direct
 // ============================================================
@@ -5965,71 +5947,7 @@ function highlightMatches(html, query) {
 }
 
 // Wire it up
-document.addEventListener("DOMContentLoaded", wireProductSearch); 
-
-function renderAdminProductList() {
-  const list = $("adminProductList");
-  const emptyMsg = $("adminProductEmpty");
-  const meta = $("adminProductSearchMeta");
-  const clearBtn = $("adminProductSearchClear");
-  const input = $("adminProductSearch");
-  if (!list) return;
-  
-  const rawQuery = (input?.value || "").trim();
-  const q = rawQuery.toLowerCase();
-  const tokens = q.split(/\s+/).filter(Boolean);
-  
-  clearBtn?.classList.toggle("hidden", !rawQuery);
-  
-  // ---------- Filter ----------
-  let visible = _adminAllProducts;
-  
-  if (tokens.length) {
-    visible = _adminAllProducts.filter(p => {
-      const haystack = [
-          p.name,
-          p.brand,
-          p.price,
-          p.shippingFee,
-          p.description,
-          p.mediaType,
-          ...(Array.isArray(p.colours) ? p.colours : []),
-          ...(Array.isArray(p.tags) ? p.tags : [])
-        ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      
-      return tokens.every(t => haystack.includes(t));
-    });
-  }
-  
-  // ---------- Render ----------
-  list.innerHTML = "";
-  
-  if (_adminAllProducts.length === 0) {
-    list.innerHTML = '<p class="ud-empty">No products yet. Add your first one above.</p>';
-    if (emptyMsg) emptyMsg.classList.add("hidden");
-    if (meta) meta.textContent = "";
-    return;
-  }
-  
-  if (visible.length === 0) {
-    if (emptyMsg) emptyMsg.classList.remove("hidden");
-    if (meta) meta.innerHTML = `No matches for “${escapeHtml(rawQuery)}”`;
-    return;
-  }
-  
-  if (emptyMsg) emptyMsg.classList.add("hidden");
-  
-  if (meta) {
-    meta.innerHTML = rawQuery ?
-      `Showing <strong>${visible.length}</strong> of ${_adminAllProducts.length} for “${escapeHtml(rawQuery)}”` :
-      `Showing all ${_adminAllProducts.length} products`;
-  }
-  
-  visible.forEach(p => list.appendChild(buildAdminProductItem(p, rawQuery)));
-}
+document.addEventListener("DOMContentLoaded", wireProductSearch);
 
 function buildAdminProductItem(p, query = "") {
   const thumb = p.mediaType === "youtube" ?
